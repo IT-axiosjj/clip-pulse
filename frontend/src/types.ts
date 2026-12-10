@@ -92,6 +92,33 @@ export interface SystemStatus {
   bgm_mb: number;
 }
 
+export interface AIDirectorClipStep {
+  clip_index: number;
+  filename: string;
+  start: number;
+  end: number;
+  role: string;
+  reason: string;
+  energy_score: number;
+}
+
+export interface AIDirectorPlan {
+  mode: "llm" | "local_smart";
+  prompt: string;
+  target_platform: PlatformType;
+  aspect_ratio: AspectRatioType;
+  speed: number;
+  transition: string;
+  bgm_preset: string;
+  bgm_mode: string;
+  overlay_style: OverlayStyleType;
+  title: string;
+  headline: string;
+  caption: string;
+  director_note: string;
+  clip_plan: AIDirectorClipStep[];
+}
+
 export interface EditClipSegment {
   start: number;
   end: number;

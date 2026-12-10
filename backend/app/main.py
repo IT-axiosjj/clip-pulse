@@ -48,6 +48,7 @@ from app.models import (
     VideoUpdateRequest,
     WatchKeywordCreateRequest,
 )
+from app.services.ai_director_service import plan_ai_director_edit
 from app.services.analyzer_service import analyze_video
 from app.services.ffmpeg_service import (
     detect_scene_cuts,
@@ -1281,6 +1282,136 @@ async def run_multi_clip_auto_edit(
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"多片段自动剪辑失败: {exc}") from exc
+    finally:
+        for p in saved_paths:
+            p.unlink(missing_ok=True)
+        if temp_bgm_path and temp_bgm_path.exists():
+            temp_bgm_path.unlink(missing_ok=True)
+
+
+@app.post("/api/edit/ai-director")
+async def run_ai_director_auto_edit(
+    files: list[UploadFile] = File(...),
+    prompt: str = Form("帮我剪成一条15秒抖音爆款快切视频，自动挑最精彩高光段并配吸睛标题"),
+    bgm_file: Optional[UploadFile] = File(None),
+) -> dict[str, Any]:
+    if not files:
+        raise HTTPException(status_code=400, detail="请至少上传 1 个视频片段")
+
+    saved_paths: list[Path] = []
+    original_names: list[str] = []
+    temp_bgm_path: Path | None = None
+    batch_id = uuid.uuid4().hex[:8]
+
+    try:
+        for idx, up in enumerate(files):
+            ext = Path(up.filename or f"clip_{idx}.mp4").suffix.lower() or ".mp4"
+            if ext not in (".mp4", ".mov", ".webm", ".mkv", ".avi"):
+                raise HTTPException(status_code=400, detail=f"不支持的视频格式：{up.filename}")
+            dest = UPLOADS_DIR / f"ai-{batch_id}-{idx}{ext}"
+            with dest.open("wb") as f:
+                shutil.copyfileobj(up.file, f)
+            saved_paths.append(dest)
+            original_names.append(up.filename or f"片段{idx + 1}.mp4")
+
+        plan = await plan_ai_director_edit(saved_paths, original_names, prompt)
+
+        ordered_paths: list[Path] = []
+        ordered_windows: list[tuple[float, float]] = []
+        for item in plan["clip_plan"]:
+            ci = int(item["clip_index"])
+            if 0 <= ci < len(saved_paths):
+                ordered_paths.append(saved_paths[ci])
+                ordered_windows.append((float(item["start"]), float(item["end"])))
+
+        if not ordered_paths:
+            ordered_paths = saved_paths
+            ordered_windows = [(0.0, 4.0) for _ in saved_paths]
+
+        resolved_bgm: Path | None = None
+        if bgm_file and bgm_file.filename:
+            b_ext = Path(bgm_file.filename).suffix.lower() or ".mp3"
+            if b_ext in (".mp3", ".wav", ".m4a", ".aac", ".ogg"):
+                temp_bgm_path = BGM_DIR / f"ai-bgm-{batch_id}{b_ext}"
+                with temp_bgm_path.open("wb") as bf:
+                    shutil.copyfileobj(bgm_file.file, bf)
+                resolved_bgm = temp_bgm_path
+        elif plan.get("bgm_preset") in ("upbeat_pop", "chill_lofi", "tech_pulse"):
+            resolved_bgm = ensure_builtin_bgm(BGM_DIR, plan["bgm_preset"])
+
+        job_id = f"job-{uuid.uuid4().hex[:10]}"
+        out_path = EXPORTS_DIR / f"{job_id}.mp4"
+        now = utc_now_iso()
+
+        render_info = render_multi_clip_edit(
+            clip_paths=ordered_paths,
+            output_path=out_path,
+            aspect_ratio=plan["aspect_ratio"],
+            speed=float(plan["speed"]),
+            clip_windows=ordered_windows,
+            remove_silence=False,
+            anti_jump_cut=True,
+            transition=plan["transition"],
+            bgm_path=resolved_bgm,
+            bgm_mode=plan["bgm_mode"],
+            overlay_style=plan["overlay_style"],
+            headline=plan.get("headline") or "",
+            caption=plan.get("caption") or "",
+        )
+
+        final_title = (plan.get("title") or "AI导演自动成片")[:40]
+        conn = get_conn()
+        try:
+            conn.execute(
+                """
+                INSERT INTO edit_jobs (
+                    id, video_id, video_title, recipe_id, title, target_platform,
+                    aspect_ratio, speed, status, output_path, output_duration,
+                    segments_count, error_message, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    job_id,
+                    f"ai-{batch_id}",
+                    f"AI导演 · {len(ordered_paths)}段",
+                    None,
+                    final_title,
+                    plan["target_platform"],
+                    plan["aspect_ratio"],
+                    float(plan["speed"]),
+                    "completed",
+                    str(out_path),
+                    render_info["duration"],
+                    render_info["segments_count"],
+                    "",
+                    now,
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        job_obj = {
+            "id": job_id,
+            "video_id": f"ai-{batch_id}",
+            "video_title": f"AI导演 · {len(ordered_paths)}段",
+            "recipe_id": None,
+            "title": final_title,
+            "target_platform": plan["target_platform"],
+            "aspect_ratio": plan["aspect_ratio"],
+            "speed": float(plan["speed"]),
+            "status": "completed",
+            "output_url": f"/media/exports/{out_path.name}",
+            "output_duration": render_info["duration"],
+            "segments_count": render_info["segments_count"],
+            "error_message": "",
+            "created_at": now,
+        }
+        return {"job": job_obj, "plan": plan}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"AI 导演自动剪辑失败: {exc}") from exc
     finally:
         for p in saved_paths:
             p.unlink(missing_ok=True)

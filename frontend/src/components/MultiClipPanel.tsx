@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import type {
+  AIDirectorPlan,
   AspectRatioType,
   EditJobItem,
   HotTrendItem,
@@ -80,6 +81,11 @@ export function MultiClipPanel({
   const [headline, setHeadline] = useState("3秒看懂！高能混剪精华");
   const [caption, setCaption] = useState("点赞收藏 · 完整内容不错过");
   const [rendering, setRendering] = useState(false);
+  const [aiDirecting, setAiDirecting] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState(
+    "帮我剪成一条 15 秒抖音强节奏种草视频，自动挑最精彩高光段，配吸睛标题和轻快音乐"
+  );
+  const [directorPlan, setDirectorPlan] = useState<AIDirectorPlan | null>(null);
   const [clearingFailed, setClearingFailed] = useState(false);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -269,6 +275,33 @@ export function MultiClipPanel({
     }
   }
 
+  async function handleAIDirectorRun() {
+    if (clips.length === 0) {
+      setError("请先在上方拖入或选择至少 1 个本地视频片段，再让 AI 导演自动剪辑");
+      return;
+    }
+    setAiDirecting(true);
+    setError("");
+    try {
+      const fd = new FormData();
+      for (const c of clips) {
+        fd.append("files", c.file);
+      }
+      if (bgmFile) {
+        fd.append("bgm_file", bgmFile);
+      }
+      fd.append("prompt", aiPrompt.trim() || "帮我自动挑高光剪成爆款短视频");
+      const res = await api.runAIDirectorEdit(fd);
+      setDirectorPlan(res.plan);
+      onJobCreated(res.job);
+      onSelectJob(res.job);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "AI 导演自动剪辑失败");
+    } finally {
+      setAiDirecting(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       {initialTrend && (
@@ -419,6 +452,101 @@ export function MultiClipPanel({
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* AI Director One-Sentence Auto-Edit Card */}
+          <div className="space-y-3 rounded-2xl border border-indigo-500/40 bg-indigo-500/10 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Sparkles className="h-4 w-4 text-indigo-400" />
+                一句话 AI 导演自动剪辑（自动挑高光 + 智能排序 + 配乐出片）
+              </div>
+              <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                支持大模型 / 本地高光双引擎
+              </span>
+            </div>
+
+            <textarea
+              rows={2}
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              placeholder="输入你的剪辑需求，如：帮我剪成 12 秒抖音快切爆款，挑最精彩画面，配霓虹标题..."
+              className="w-full rounded-xl border border-indigo-500/30 bg-slate-950/90 px-3.5 py-2 text-xs text-white focus:border-indigo-400 focus:outline-none"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "15秒抖音快切爆款，自动挑高光画面",
+                  "小红书 3:4 舒缓氛围种草合集",
+                  "10秒纯音乐卡点高能引流切片",
+                  "数码科技干货横屏 16:9 评测混剪",
+                ].map((presetText) => (
+                  <button
+                    key={presetText}
+                    type="button"
+                    onClick={() => setAiPrompt(presetText)}
+                    className="rounded-full border border-slate-700 bg-slate-950/70 px-2.5 py-1 text-[11px] text-slate-300 hover:border-indigo-400 hover:text-indigo-300"
+                  >
+                    {presetText}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                disabled={aiDirecting || rendering || clips.length === 0}
+                onClick={handleAIDirectorRun}
+                className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/25 hover:bg-indigo-500 disabled:opacity-50"
+              >
+                {aiDirecting ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    AI 导演分析高光并自动渲染中...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    AI 导演一键自动出片
+                  </>
+                )}
+              </button>
+            </div>
+
+            {directorPlan && (
+              <div className="rounded-xl border border-indigo-500/30 bg-slate-950/80 p-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-indigo-300">
+                    AI 导演剪辑决策单（{directorPlan.mode === "llm" ? "大模型总导演" : "本地高光智能导演"}）
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {directorPlan.aspect_ratio} · {directorPlan.speed}x · {directorPlan.transition}
+                  </span>
+                </div>
+                <p className="mt-1.5 leading-relaxed text-slate-300">{directorPlan.director_note}</p>
+                <div className="mt-2.5 space-y-1.5">
+                  {directorPlan.clip_plan.map((step, i) => (
+                    <div
+                      key={`${step.clip_index}-${i}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-[11px]"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 font-semibold text-indigo-300">
+                          {i + 1}. {step.role}
+                        </span>
+                        <span className="font-medium text-white">{step.filename}</span>
+                      </div>
+                      <div className="text-slate-400">
+                        <span className="font-mono text-cyan-300">
+                          {step.start.toFixed(1)}s - {step.end.toFixed(1)}s
+                        </span>{" "}
+                        · {step.reason}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>

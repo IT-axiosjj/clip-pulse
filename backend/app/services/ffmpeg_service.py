@@ -632,6 +632,68 @@ def ensure_builtin_bgm(bgm_dir: Path, preset: str) -> Path | None:
     return None
 
 
+def extract_clip_highlight_window(
+    video_path: Path, target_len: float = 4.0
+) -> dict[str, Any]:
+    """
+    Analyze a video clip using FFmpeg scene-cut + silence detection to pick
+    the highest-energy highlight window [best_start, best_end] instead of blindly
+    taking [0, target_len].
+    """
+    meta = probe_video(video_path)
+    dur = float(meta["duration"] or 4.0)
+    win = max(1.0, min(dur, float(target_len)))
+    silences = detect_silences(video_path) if meta["has_audio"] else []
+    scene_cuts = detect_scene_cuts(video_path)
+
+    # Candidate start points: 0, after each silence, and slightly before each scene cut
+    candidates: list[float] = [0.0]
+    for sil in silences:
+        if sil["end"] < dur - 0.6:
+            candidates.append(round(sil["end"], 2))
+    for cut in scene_cuts:
+        c_start = max(0.0, round(cut - 0.8, 2))
+        if c_start < dur - 0.6:
+            candidates.append(c_start)
+
+    best_start = 0.0
+    best_score = -1.0
+
+    for st in candidates:
+        st_clamped = max(0.0, min(st, max(0.0, dur - win)))
+        en_clamped = min(dur, st_clamped + win)
+        actual_len = max(0.3, en_clamped - st_clamped)
+
+        # Score = scene cuts inside window (visual motion) - silent ratio (dead air)
+        cuts_in = sum(1 for c in scene_cuts if st_clamped <= c <= en_clamped)
+        sil_overlap = 0.0
+        for sil in silences:
+            ov = max(0.0, min(en_clamped, sil["end"]) - max(st_clamped, sil["start"]))
+            sil_overlap += ov
+        active_ratio = max(0.0, 1.0 - (sil_overlap / actual_len))
+        score = active_ratio * 65.0 + min(35.0, cuts_in * 18.0)
+
+        if score > best_score:
+            best_score = score
+            best_start = st_clamped
+
+    best_end = round(min(dur, best_start + win), 2)
+    best_start = round(best_start, 2)
+    energy_score = int(max(55, min(99, round(best_score + (10 if len(scene_cuts) > 0 else 0)))))
+
+    return {
+        "duration": dur,
+        "width": meta["width"],
+        "height": meta["height"],
+        "has_audio": meta["has_audio"],
+        "scene_cuts": scene_cuts,
+        "silences": silences,
+        "best_start": best_start,
+        "best_end": best_end,
+        "energy_score": energy_score,
+    }
+
+
 def render_multi_clip_edit(
     clip_paths: list[Path],
     output_path: Path,
@@ -639,6 +701,7 @@ def render_multi_clip_edit(
     speed: float = 1.1,
     max_sec_per_clip: float = 4.0,
     clip_max_durations: list[float] | None = None,
+    clip_windows: list[tuple[float, float]] | None = None,
     remove_silence: bool = True,
     anti_jump_cut: bool = True,
     transition: str = "fade",
@@ -689,27 +752,32 @@ def render_multi_clip_edit(
         dur = float(meta["duration"] or 4.0)
         has_audio = bool(meta["has_audio"])
 
-        per_clip_limit = max_clip_dur
-        if clip_max_durations and idx < len(clip_max_durations):
-            try:
-                per_clip_limit = max(0.8, min(30.0, float(clip_max_durations[idx])))
-            except Exception:
-                per_clip_limit = max_clip_dur
+        if clip_windows and idx < len(clip_windows):
+            w_s, w_e = clip_windows[idx]
+            start_t = max(0.0, min(float(w_s), max(0.0, dur - 0.4)))
+            end_t = max(start_t + 0.4, min(float(w_e), dur))
+        else:
+            per_clip_limit = max_clip_dur
+            if clip_max_durations and idx < len(clip_max_durations):
+                try:
+                    per_clip_limit = max(0.8, min(30.0, float(clip_max_durations[idx])))
+                except Exception:
+                    per_clip_limit = max_clip_dur
 
-        start_t = 0.0
-        end_t = min(dur, per_clip_limit)
-
-        if remove_silence and has_audio and dur > 1.2:
-            silences = detect_silences(p)
-            for sil in silences:
-                if sil["start"] <= 0.35 and sil["end"] < dur - 0.5:
-                    start_t = round(sil["end"], 2)
-                    end_t = round(min(dur, start_t + per_clip_limit), 2)
-                    break
-
-        if end_t - start_t < 0.4:
             start_t = 0.0
-            end_t = max(0.4, min(dur, per_clip_limit))
+            end_t = min(dur, per_clip_limit)
+
+            if remove_silence and has_audio and dur > 1.2:
+                silences = detect_silences(p)
+                for sil in silences:
+                    if sil["start"] <= 0.35 and sil["end"] < dur - 0.5:
+                        start_t = round(sil["end"], 2)
+                        end_t = round(min(dur, start_t + per_clip_limit), 2)
+                        break
+
+            if end_t - start_t < 0.4:
+                start_t = 0.0
+                end_t = max(0.4, min(dur, per_clip_limit))
 
         zoom = 1.06 if (anti_jump_cut and len(valid_paths) > 1 and idx % 2 == 1) else 1.0
         aspect_vf = _aspect_filter(aspect_ratio, zoom=zoom)
@@ -775,6 +843,7 @@ def render_multi_clip_edit(
         bgm_fade_out_st = max(0.0, total_out_dur - min(0.8, total_out_dur / 4.0))
         bgm_fade_d = min(0.8, total_out_dur / 4.0)
         if bgm_mode == "music_only":
+            filter_parts.append("[cata]anullsink")
             filter_parts.append(
                 f"[{bgm_input_idx}:a]atrim=0:{total_out_dur:.3f},asetpts=PTS-STARTPTS,"
                 f"aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,"

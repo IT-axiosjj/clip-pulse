@@ -1,4 +1,5 @@
 import type {
+  AIDirectorPlan,
   AISettings,
   AspectRatioType,
   DashboardData,
@@ -199,6 +200,12 @@ export const api = {
 
   runMultiClipEdit: (formData: FormData) =>
     request<EditJobItem>("/api/edit/multi-clip", {
+      method: "POST",
+      body: formData,
+    }),
+
+  runAIDirectorEdit: (formData: FormData) =>
+    request<{ job: EditJobItem; plan: AIDirectorPlan }>("/api/edit/ai-director", {
       method: "POST",
       body: formData,
     }),
