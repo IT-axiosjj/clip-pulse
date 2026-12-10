@@ -363,43 +363,43 @@ export function StudioView({
 
   return (
     <div className="space-y-5">
-      {/* Mode switcher: AI Director / Multi-Clip Visual Studio / Single-Video Timeline */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/70 p-2">
+      {/* Mode switcher */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900 p-1.5">
         <button
           type="button"
           onClick={() => setMode("ai")}
-          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+          className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
             mode === "ai"
-              ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25"
+              ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-500/20"
               : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
           }`}
         >
-          <Sparkles className="h-4 w-4" />
-          AI 智能剪辑
+          <Sparkles className="h-3.5 w-3.5" />
+          AI 剪辑
         </button>
         <button
           type="button"
           onClick={() => setMode("multi")}
-          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+          className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
             mode === "multi"
-              ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/20"
+              ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/20"
               : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
           }`}
         >
-          <Layers className="h-4 w-4" />
-          多片段可视化混剪工坊
+          <Layers className="h-3.5 w-3.5" />
+          多片段混剪
         </button>
         <button
           type="button"
           onClick={() => setMode("single")}
-          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+          className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
             mode === "single"
-              ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/20"
+              ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/20"
               : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
           }`}
         >
-          <Scissors className="h-4 w-4" />
-          单视频智能时间轴精剪
+          <Scissors className="h-3.5 w-3.5" />
+          单视频精剪
         </button>
       </div>
 

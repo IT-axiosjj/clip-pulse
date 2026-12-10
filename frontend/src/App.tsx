@@ -197,12 +197,12 @@ export default function App() {
   }
 
   const navItems: Array<{ key: NavKey; label: string; icon: React.ReactNode }> = [
-    { key: "radar", label: "实时热门与搜热", icon: <Radar className="h-4 w-4" /> },
-    { key: "studio", label: "自动剪辑工坊", icon: <Scissors className="h-4 w-4" /> },
-    { key: "hub", label: "聚合素材库", icon: <LayoutGrid className="h-4 w-4" /> },
-    { key: "analyzer", label: "AI 爆款拆解", icon: <Sparkles className="h-4 w-4" /> },
-    { key: "recipes", label: "剪辑配方库", icon: <BookMarked className="h-4 w-4" /> },
-    { key: "settings", label: "AI 引擎设置", icon: <Settings className="h-4 w-4" /> },
+    { key: "radar", label: "热门与搜热", icon: <Radar className="h-4 w-4" /> },
+    { key: "studio", label: "剪辑工坊", icon: <Scissors className="h-4 w-4" /> },
+    { key: "hub", label: "素材库", icon: <LayoutGrid className="h-4 w-4" /> },
+    { key: "analyzer", label: "爆款拆解", icon: <Sparkles className="h-4 w-4" /> },
+    { key: "recipes", label: "剪辑配方", icon: <BookMarked className="h-4 w-4" /> },
+    { key: "settings", label: "系统设置", icon: <Settings className="h-4 w-4" /> },
   ];
 
   return (
@@ -297,58 +297,47 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto px-6 py-6 lg:px-8">
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">
-              {nav === "hub" && "抖音 & 小红书爆款聚合素材库"}
-              {nav === "radar" && "双平台热门自动捕获 & 关键词搜热"}
-              {nav === "analyzer" && "AI 视频爆款结构拆解"}
-              {nav === "studio" && "自动剪辑工坊 · AI 与可视化工作台"}
-              {nav === "recipes" && "可复用爆款剪辑配方库"}
-              {nav === "settings" && "AI 大模型引擎设置"}
-            </h1>
-            <p className="mt-1 text-xs text-slate-400">
-              {nav === "hub" && "统一管理双平台爆款素材与本地视频，一键拆解结构并进入自动剪辑"}
-              {nav === "radar" && "自动同步抖音实时热榜与小红书热门爆款，输入任意关键词实时抓取高热相关视频并一键入库"}
-              {nav === "analyzer" && "结合 FFmpeg 镜头/静音探测与 AI 拆解，精准提取黄金前 3 秒与二创脚本"}
-              {nav === "studio" && "顶部自由切换 AI 智能剪辑、多片段三栏可视化混剪（8种转场/6种花字/6套音乐）与单视频时间轴精剪"}
-              {nav === "recipes" && "将跑通的爆款剪辑节奏沉淀为团队模板，随时套用到新素材"}
-              {nav === "settings" && "支持 OpenAI / Gemini / DeepSeek 兼容协议，未配置时自动使用本地引擎兜底"}
-            </p>
-          </div>
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
+          <h1 className="text-xl font-bold tracking-tight text-white">
+            {nav === "hub" && "素材库"}
+            {nav === "radar" && "热门与搜热"}
+            {nav === "analyzer" && "爆款拆解"}
+            {nav === "studio" && "剪辑工坊"}
+            {nav === "recipes" && "剪辑配方"}
+            {nav === "settings" && "系统设置"}
+          </h1>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              title={theme === "dark" ? "切换到浅色主题" : "切换到暗色主题"}
               className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-500/60 hover:bg-slate-800"
             >
               {theme === "dark" ? (
                 <>
                   <Sun className="h-4 w-4 text-amber-400" />
-                  浅色模式
+                  浅色
                 </>
               ) : (
                 <>
                   <Moon className="h-4 w-4 text-indigo-500" />
-                  暗色模式
+                  暗色
                 </>
               )}
             </button>
             <button
               onClick={() => setImportModal("link")}
-              className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-500/60 hover:bg-slate-800"
+              className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-indigo-500/60 hover:bg-slate-800"
             >
               <Link2 className="h-4 w-4 text-cyan-400" />
-              粘贴分享链接
+              导入链接
             </button>
             <button
               onClick={() => setImportModal("upload")}
-              className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-500"
+              className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:bg-indigo-500"
             >
               <Upload className="h-4 w-4" />
-              上传本地视频
+              上传视频
             </button>
           </div>
         </header>

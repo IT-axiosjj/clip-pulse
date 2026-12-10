@@ -75,20 +75,9 @@ export function SettingsView() {
 
   return (
     <div className="max-w-3xl space-y-6">
-      <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-5">
-        <div className="flex items-center gap-2 text-sm font-semibold text-indigo-300">
-          <Sparkles className="h-4 w-4" />
-          双模式智能拆解说明
-        </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-          未启用外部大模型 API 时，ClipPulse 会自动使用「FFmpeg 真实音视频探测 + 本地爆款启发式引擎」完成拆解与剪辑；
-          配置任意 OpenAI 兼容接口（如 OpenAI、Gemini OpenAI 兼容端点、DeepSeek、通义千问）后，可获得更深度的二创口播脚本与运营点评。
-        </p>
-      </div>
-
-      <form onSubmit={handleSave} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+      <form onSubmit={handleSave} className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-6">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-white">LLM API 配置</h3>
+          <h3 className="text-base font-semibold text-white">LLM 配置</h3>
           <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-200">
             <input
               type="checkbox"
@@ -96,7 +85,7 @@ export function SettingsView() {
               onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })}
               className="h-4 w-4 accent-indigo-500"
             />
-            启用大模型增强拆解
+            启用大模型
           </label>
         </div>
 
@@ -205,14 +194,14 @@ export function SettingsView() {
               className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-200 hover:border-cyan-500/60"
             >
               {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wifi className="h-3.5 w-3.5 text-cyan-400" />}
-              测试连通性
+              测试连接
             </button>
             <button
               type="submit"
               className="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2 text-sm font-medium text-white hover:bg-indigo-500"
             >
               <Save className="h-4 w-4" />
-              保存配置
+              保存
             </button>
           </div>
         </div>

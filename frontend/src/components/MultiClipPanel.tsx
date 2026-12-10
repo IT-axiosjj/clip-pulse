@@ -422,12 +422,11 @@ export function MultiClipPanel({
                       : "border-slate-700 bg-slate-950/50 hover:border-indigo-500/60"
                   }`}
                 >
-                  <Upload className="mx-auto mb-2 h-7 w-7 text-indigo-400" />
-                  <div className="text-sm font-semibold text-white">拖入视频片段或点击上传</div>
-                  <p className="mt-1 text-xs text-slate-400">支持批量导入 MP4 / MOV / WebM</p>
-                  <label className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500">
+                  <Upload className="mx-auto mb-2 h-6 w-6 text-indigo-400" />
+                  <div className="text-xs font-semibold text-white">拖入视频片段</div>
+                  <label className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
                     <Upload className="h-3.5 w-3.5" />
-                    选择视频片段
+                    选择文件
                     <input
                       type="file"
                       accept="video/*"
@@ -887,7 +886,7 @@ export function MultiClipPanel({
           <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
               <Sliders className="h-4 w-4 text-indigo-400" />
-              导出参数与一键成片
+              导出设置
             </div>
 
             <div>
@@ -971,12 +970,12 @@ export function MultiClipPanel({
               {rendering ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  正在渲染 MP4...
+                  导出中...
                 </>
               ) : (
                 <>
                   <Scissors className="h-4 w-4" />
-                  一键导出成片 ({clips.length} 段)
+                  导出成片 ({clips.length})
                 </>
               )}
             </button>

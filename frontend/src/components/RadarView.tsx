@@ -196,7 +196,7 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Radar className="h-4 w-4 text-cyan-400" />
-            关键词实时抓取高热度视频（抖音 + 小红书）
+            关键词搜热
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
             <label className="flex cursor-pointer items-center gap-1.5">
@@ -263,7 +263,7 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
             className="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-lg shadow-indigo-500/20 hover:bg-indigo-500 disabled:opacity-60"
           >
             {searching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-            抓取热门视频
+            搜索
           </button>
 
           <button
@@ -273,7 +273,7 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
             className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-200 hover:border-indigo-500/50 disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
-            加入监控词
+            加监控
           </button>
         </form>
 
@@ -454,7 +454,7 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
           className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 hover:border-indigo-500/60"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin text-indigo-400" : ""}`} />
-          {syncing ? "正在实时同步..." : "立即同步双平台热门"}
+          {syncing ? "同步中..." : "同步热门"}
         </button>
       </div>
 
