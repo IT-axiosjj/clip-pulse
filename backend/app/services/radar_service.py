@@ -313,6 +313,7 @@ async def sync_hot_billboards() -> dict[str, Any]:
                     cover_url, hot_value, heat_score, video_count, tag_label, rank_pos, captured_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
+                    keyword = excluded.keyword,
                     title = excluded.title,
                     description = excluded.description,
                     url = excluded.url,
