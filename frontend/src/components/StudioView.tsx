@@ -21,6 +21,7 @@ import {
   FolderOpen,
 } from "lucide-react";
 import { api } from "../api";
+import { AIDirectorView } from "./AIDirectorView";
 import { MultiClipPanel } from "./MultiClipPanel";
 import type {
   AspectRatioType,
@@ -63,7 +64,7 @@ export function StudioView({
   onJobDeleted,
   onFailedJobsCleared,
 }: StudioViewProps) {
-  const [mode, setMode] = useState<"multi" | "single">(
+  const [mode, setMode] = useState<"ai" | "multi" | "single">(
     initialTrend ? "multi" : initialVideoId || initialAnalysis ? "single" : "multi"
   );
   const playableVideos = useMemo(() => videos.filter((v) => Boolean(v.video_url)), [videos]);
@@ -362,8 +363,20 @@ export function StudioView({
 
   return (
     <div className="space-y-5">
-      {/* Mode switcher: Multi-Clip Upload Auto-Edit (Primary) vs Single-Video Timeline */}
+      {/* Mode switcher: AI Director / Multi-Clip Visual Studio / Single-Video Timeline */}
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/70 p-2">
+        <button
+          type="button"
+          onClick={() => setMode("ai")}
+          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            mode === "ai"
+              ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/25"
+              : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+          }`}
+        >
+          <Sparkles className="h-4 w-4" />
+          AI 智能剪辑（一句话导演）
+        </button>
         <button
           type="button"
           onClick={() => setMode("multi")}
@@ -374,7 +387,7 @@ export function StudioView({
           }`}
         >
           <Layers className="h-4 w-4" />
-          上传多个视频片段 → 一键自动混剪（推荐）
+          多片段可视化混剪工坊
         </button>
         <button
           type="button"
@@ -390,7 +403,12 @@ export function StudioView({
         </button>
       </div>
 
-      {mode === "multi" ? (
+      {mode === "ai" ? (
+        <AIDirectorView
+          jobs={jobs}
+          onJobCreated={(job) => onJobsCreated([job])}
+        />
+      ) : mode === "multi" ? (
         <MultiClipPanel
           jobs={jobs}
           activeJob={activeJob}
