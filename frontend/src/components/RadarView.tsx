@@ -473,7 +473,7 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
               <Loader2 className="mr-2 h-4 w-4 animate-spin" /> 正在捕获抖音热榜...
             </div>
           ) : (
-            <div className="max-h-[540px] space-y-2 overflow-y-auto pr-1">
+            <div className="max-h-[calc(100vh-370px)] min-h-[380px] space-y-2 overflow-y-auto pr-1">
               {douyinHot.map((item) => (
                 <div
                   key={item.id}
@@ -572,7 +572,7 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
               <Loader2 className="mr-2 h-4 w-4 animate-spin" /> 正在捕获小红书热门...
             </div>
           ) : (
-            <div className="max-h-[540px] space-y-2 overflow-y-auto pr-1">
+            <div className="max-h-[calc(100vh-370px)] min-h-[380px] space-y-2 overflow-y-auto pr-1">
               {xhsHot.map((item) => (
                 <div
                   key={item.id}

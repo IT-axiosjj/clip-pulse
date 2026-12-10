@@ -337,12 +337,12 @@ export function MultiClipPanel({
 
   const stageAspectClass =
     aspectRatio === "9:16"
-      ? "aspect-[9/16] h-[470px]"
+      ? "aspect-[9/16] h-full max-h-[calc(100vh-280px)] min-h-[340px]"
       : aspectRatio === "3:4"
-      ? "aspect-[3/4] h-[470px]"
+      ? "aspect-[3/4] h-full max-h-[calc(100vh-280px)] min-h-[340px]"
       : aspectRatio === "16:9"
       ? "aspect-video w-full max-w-[540px]"
-      : "aspect-[9/16] h-[470px]";
+      : "aspect-[9/16] h-full max-h-[calc(100vh-280px)] min-h-[340px]";
 
   const currentOverlayObj =
     OVERLAY_CATALOG.find((o) => o.id === overlayStyle) || OVERLAY_CATALOG[0];
@@ -353,7 +353,7 @@ export function MultiClipPanel({
       : "";
 
   return (
-    <div className="space-y-5">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
       {initialTrend && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-5 py-3 text-xs">
           <div className="flex items-center gap-2 text-emerald-200">
@@ -373,9 +373,9 @@ export function MultiClipPanel({
       )}
 
       {/* Modern 3-Column Visual NLE Studio Layout */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 xl:grid-cols-12">
         {/* COL 1 (4/12): Visual Resource & Effects Library */}
-        <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 xl:col-span-4">
+        <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 xl:col-span-4">
           {/* Resource Category Tabs */}
           <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-950/60 p-1.5">
             {[
@@ -401,7 +401,7 @@ export function MultiClipPanel({
           </div>
 
           {/* Drawer Body */}
-          <div className="flex-1 overflow-y-auto p-5" style={{ maxHeight: "610px" }}>
+          <div className="min-h-0 flex-1 overflow-y-auto p-5">
             {/* TAB 1: CLIPS */}
             {resourceTab === "clips" && (
               <div className="space-y-4">
@@ -1008,7 +1008,7 @@ export function MultiClipPanel({
           </div>
 
           {/* Export History */}
-          <div className="flex-1 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-slate-800 bg-slate-900 p-5">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-semibold text-white">导出记录 ({jobs.length})</span>
               {failedCount > 0 && (
@@ -1026,7 +1026,7 @@ export function MultiClipPanel({
             {jobs.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500">暂无导出成片</div>
             ) : (
-              <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
                 {jobs.map((job) => (
                   <div
                     key={job.id}

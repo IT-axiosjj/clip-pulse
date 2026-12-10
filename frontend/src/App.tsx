@@ -296,7 +296,7 @@ export default function App() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto px-6 py-6 lg:px-8">
+      <main className="flex min-h-screen flex-1 flex-col overflow-y-auto px-6 py-5 lg:h-screen lg:px-8">
         <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-xl font-bold tracking-tight text-white">
             {nav === "hub" && "素材库"}

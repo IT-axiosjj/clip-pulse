@@ -92,9 +92,9 @@ export function AIDirectorView({ jobs, onJobCreated }: AIDirectorViewProps) {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+    <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 xl:grid-cols-12">
       {/* Left Column (7/12): Prompt Composer + Media Drop + AI Decision Sheet */}
-      <div className="space-y-5 xl:col-span-7">
+      <div className="flex min-h-0 flex-col gap-5 xl:col-span-7">
         {/* Composer Card */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
           <div className="flex items-center justify-between gap-3">
@@ -236,25 +236,25 @@ export function AIDirectorView({ jobs, onJobCreated }: AIDirectorViewProps) {
         </div>
 
         {/* AI Decision Sheet Card */}
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+        <div className="flex min-h-0 flex-1 flex-col rounded-2xl border border-slate-800 bg-slate-900 p-5">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
               <Layers className="h-4 w-4 text-indigo-400" />
-              AI 剪辑方案与镜头排布
+              剪辑方案
             </div>
             {plan && (
               <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-medium text-indigo-300">
-                {plan.mode === "llm" ? "大模型决策" : "本地高光决策"}
+                {plan.mode === "llm" ? "大模型" : "本地高光"}
               </span>
             )}
           </div>
 
           {!plan ? (
-            <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/60 py-10 text-center text-xs text-slate-400">
-              点击「开始 AI 智能剪辑」后，这里会展示 AI 自动选定的镜头顺序、每段高光截取秒数与配乐策略。
+            <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-6 text-center text-xs text-slate-400">
+              点击「开始剪辑」后在此查看镜头排布
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="flex-1 space-y-3 overflow-y-auto pr-1">
               <div className="rounded-xl bg-slate-950/70 p-3.5 text-xs leading-relaxed text-slate-300">
                 <div className="mb-2 flex flex-wrap gap-2">
                   <span className="rounded-md bg-cyan-500/15 px-2 py-0.5 font-medium text-cyan-300">
