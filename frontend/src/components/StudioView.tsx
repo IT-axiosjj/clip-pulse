@@ -375,7 +375,7 @@ export function StudioView({
           }`}
         >
           <Sparkles className="h-4 w-4" />
-          AI 智能剪辑（一句话导演）
+          AI 智能剪辑
         </button>
         <button
           type="button"

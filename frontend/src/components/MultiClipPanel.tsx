@@ -80,37 +80,37 @@ const OVERLAY_CATALOG: Array<{
     id: "douyin_neon",
     name: "抖音霓虹",
     desc: "青蓝描边 + 亮黄大字",
-    previewClass: "border-2 border-cyan-400 bg-slate-950/90 text-yellow-200",
+    previewClass: "overlay-douyin-neon border-2 border-cyan-400 bg-slate-950/90 text-yellow-200",
   },
   {
     id: "xhs_editorial",
     name: "小红书杂志",
     desc: "暖白圆角 + 玫红质感",
-    previewClass: "border border-rose-400 bg-amber-50 text-slate-900",
+    previewClass: "overlay-xhs-editorial border border-rose-400 bg-amber-50 text-slate-900",
   },
   {
     id: "variety_pop",
     name: "综艺爆款",
     desc: "明黄底色 + 粗红描边",
-    previewClass: "border-2 border-rose-600 bg-yellow-400 text-slate-950 font-black",
+    previewClass: "overlay-variety-pop border-2 border-rose-600 bg-yellow-400 text-slate-950 font-black",
   },
   {
     id: "cyber_glitch",
     name: "赛博紫电",
     desc: "深紫玻璃 + 霓虹青字",
-    previewClass: "border-2 border-purple-400 bg-purple-950/90 text-cyan-300",
+    previewClass: "overlay-cyber-glitch border-2 border-purple-400 bg-purple-950/90 text-cyan-300",
   },
   {
     id: "minimal_gold",
     name: "极简黑金",
     desc: "暗黑磨砂 + 鎏金细边",
-    previewClass: "border border-amber-400 bg-neutral-950/90 text-white",
+    previewClass: "overlay-minimal-gold border border-amber-400 bg-neutral-950/90 text-white",
   },
   {
     id: "cinema_sub",
     name: "电影感底条",
     desc: "通栏半透 + 极简白字",
-    previewClass: "bg-black/75 text-white border-y border-white/20 rounded-none",
+    previewClass: "overlay-cinema-sub bg-black/75 text-white border-y border-white/20 rounded-none",
   },
   {
     id: "none",
@@ -373,9 +373,9 @@ export function MultiClipPanel({
       )}
 
       {/* Modern 3-Column Visual NLE Studio Layout */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* COL 1 (4/12): Visual Resource & Effects Library */}
-        <div className="flex flex-col overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/75 xl:col-span-4">
+        <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 xl:col-span-4">
           {/* Resource Category Tabs */}
           <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-950/60 p-1.5">
             {[
@@ -740,7 +740,7 @@ export function MultiClipPanel({
         </div>
 
         {/* COL 2 (5/12): Center Large WYSIWYG Preview Stage */}
-        <div className="flex flex-col rounded-3xl border border-slate-800 bg-slate-900/75 p-5 xl:col-span-5">
+        <div className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900 p-5 xl:col-span-5">
           {/* Stage Header Controls */}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 rounded-xl bg-slate-950 p-1">
@@ -787,7 +787,7 @@ export function MultiClipPanel({
           </div>
 
           {/* Center Canvas */}
-          <div className="flex flex-1 items-center justify-center rounded-2xl bg-slate-950/95 p-4">
+          <div className="studio-canvas-dark flex flex-1 items-center justify-center rounded-2xl p-4">
             {stageMode === "output" && activeJob?.output_url ? (
               <video
                 key={activeJob.id}
@@ -884,7 +884,7 @@ export function MultiClipPanel({
 
         {/* COL 3 (3/12): Clean Export Inspector & History */}
         <div className="flex flex-col space-y-5 xl:col-span-3">
-          <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/75 p-5">
+          <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
             <div className="flex items-center gap-2 text-sm font-semibold text-white">
               <Sliders className="h-4 w-4 text-indigo-400" />
               导出参数与一键成片
@@ -1009,7 +1009,7 @@ export function MultiClipPanel({
           </div>
 
           {/* Export History */}
-          <div className="flex-1 rounded-3xl border border-slate-800 bg-slate-900/75 p-5">
+          <div className="flex-1 rounded-2xl border border-slate-800 bg-slate-900 p-5">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-semibold text-white">导出记录 ({jobs.length})</span>
               {failedCount > 0 && (

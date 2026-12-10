@@ -152,6 +152,42 @@ html.light ::-webkit-scrollbar-track {
   background: rgba(226, 232, 240, 0.7);
 }
 
+/* Protect live video stage & flower-text overlays from Light Mode inversion */
+html.light .studio-canvas-dark {
+  background-color: #090d16 !important;
+  color: #f8fafc !important;
+}
+html.light .studio-canvas-dark .text-white {
+  color: #ffffff !important;
+}
+html.light .studio-canvas-dark .text-slate-400 {
+  color: #94a3b8 !important;
+}
+html.light .studio-canvas-dark .overlay-douyin-neon {
+  background-color: rgba(15, 23, 42, 0.92) !important;
+  color: #fef08a !important;
+}
+html.light .studio-canvas-dark .overlay-cyber-glitch {
+  background-color: rgba(30, 11, 54, 0.92) !important;
+  color: #67e8f9 !important;
+}
+html.light .studio-canvas-dark .overlay-minimal-gold {
+  background-color: rgba(10, 10, 14, 0.9) !important;
+  color: #ffffff !important;
+}
+html.light .studio-canvas-dark .overlay-cinema-sub {
+  background-color: rgba(0, 0, 0, 0.78) !important;
+  color: #ffffff !important;
+}
+html.light .studio-canvas-dark .overlay-variety-pop {
+  background-color: #facc15 !important;
+  color: #0f172a !important;
+}
+html.light .studio-canvas-dark .overlay-xhs-editorial {
+  background-color: #fffbeb !important;
+  color: #0f172a !important;
+}
+
 /* Live transition preview animations for ProStudio stage */
 @keyframes tr-fade {
   0% { opacity: 1; }
