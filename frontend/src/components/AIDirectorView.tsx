@@ -93,7 +93,68 @@ export function AIDirectorView({ jobs, onJobCreated }: AIDirectorViewProps) {
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 xl:grid-cols-12">
-      {/* Left Column (7/12): Prompt Composer + Media Drop + AI Decision Sheet */}
+      {/* Left Column (5/12): Tall Sleek Result Stage */}
+      <div className="flex min-h-[420px] flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 xl:col-span-5">
+        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+          <span className="text-sm font-semibold text-white">成片预览</span>
+          <div className="flex items-center gap-2">
+            {window.clipPulseDesktop?.isDesktop && resultJob?.output_url && (
+              <button
+                type="button"
+                onClick={() => {
+                  const fname = resultJob.output_url.split("/").pop() || "";
+                  window.clipPulseDesktop?.revealExportFile(fname);
+                }}
+                className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:border-indigo-500/50"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                目录
+              </button>
+            )}
+            {resultJob?.output_url && (
+              <a
+                href={resultJob.output_url}
+                download={`${resultJob.title}.mp4`}
+                className="flex items-center gap-1 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+              >
+                <Download className="h-3.5 w-3.5" />
+                下载
+              </a>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-1 flex-col items-center justify-center bg-slate-950/60 p-5">
+          {resultJob?.output_url ? (
+            <video
+              key={resultJob.id}
+              src={resultJob.output_url}
+              controls
+              playsInline
+              className="max-h-[calc(100vh-260px)] w-full rounded-xl bg-black object-contain"
+            />
+          ) : (
+            <div className="py-16 text-center">
+              <Sparkles className="mx-auto mb-2.5 h-9 w-9 text-indigo-400/70" />
+              <div className="text-sm font-semibold text-white">暂无成片</div>
+            </div>
+          )}
+        </div>
+
+        {resultJob?.output_url && (
+          <div className="flex items-center justify-between border-t border-slate-800 px-5 py-3 text-xs text-slate-400">
+            <span className="flex items-center gap-1.5 truncate font-medium text-white">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              {resultJob.title}
+            </span>
+            <span className="shrink-0">
+              {resultJob.aspect_ratio} · {resultJob.output_duration.toFixed(1)}s
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Right Column (7/12): Tools (Prompt + Media + Decision Sheet) */}
       <div className="flex min-h-0 flex-col gap-5 xl:col-span-7">
         {/* Composer Card */}
         <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -296,67 +357,6 @@ export function AIDirectorView({ jobs, onJobCreated }: AIDirectorViewProps) {
             </div>
           )}
         </div>
-      </div>
-
-      {/* Right Column (5/12): Tall Sleek Result Stage */}
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 xl:col-span-5">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-          <span className="text-sm font-semibold text-white">AI 成片预览</span>
-          <div className="flex items-center gap-2">
-            {window.clipPulseDesktop?.isDesktop && resultJob?.output_url && (
-              <button
-                type="button"
-                onClick={() => {
-                  const fname = resultJob.output_url.split("/").pop() || "";
-                  window.clipPulseDesktop?.revealExportFile(fname);
-                }}
-                className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:border-indigo-500/50"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                打开目录
-              </button>
-            )}
-            {resultJob?.output_url && (
-              <a
-                href={resultJob.output_url}
-                download={`${resultJob.title}.mp4`}
-                className="flex items-center gap-1 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
-              >
-                <Download className="h-3.5 w-3.5" />
-                下载 MP4
-              </a>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-1 flex-col items-center justify-center bg-slate-950/60 p-5">
-          {resultJob?.output_url ? (
-            <video
-              key={resultJob.id}
-              src={resultJob.output_url}
-              controls
-              playsInline
-              className="max-h-[540px] w-full rounded-xl bg-black object-contain"
-            />
-          ) : (
-            <div className="py-24 text-center">
-              <Sparkles className="mx-auto mb-3 h-9 w-9 text-indigo-400/70" />
-              <div className="text-sm font-semibold text-white">暂无成片</div>
-            </div>
-          )}
-        </div>
-
-        {resultJob?.output_url && (
-          <div className="flex items-center justify-between border-t border-slate-800 px-5 py-3 text-xs text-slate-400">
-            <span className="flex items-center gap-1.5 truncate font-medium text-white">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-              {resultJob.title}
-            </span>
-            <span className="shrink-0">
-              {resultJob.aspect_ratio} · {resultJob.output_duration.toFixed(1)}s
-            </span>
-          </div>
-        )}
       </div>
     </div>
   );
