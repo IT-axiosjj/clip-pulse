@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/analyzerview.tsx","./src/components/importmodal.tsx","./src/components/multiclippanel.tsx","./src/components/radarview.tsx","./src/components/recipesview.tsx","./src/components/settingsview.tsx","./src/components/studioview.tsx"],"version":"5.7.3"}

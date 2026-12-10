@@ -1,0 +1,35 @@
+{
+  "name": "clip-pulse-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ClipPulse Windows 桌面端 — 抖音 & 小红书视频分析与自动剪辑工作台",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "dev.clippulse.studio",
+    "productName": "ClipPulse",
+    "directories": {
+      "output": "../release"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": "portable",
+      "artifactName": "ClipPulse-${version}-Windows.${ext}",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "requestExecutionLevel": "user"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}

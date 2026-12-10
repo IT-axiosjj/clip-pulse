@@ -1,0 +1,614 @@
+import { useEffect, useState } from "react";
+import {
+  Upload,
+  Scissors,
+  ArrowUp,
+  ArrowDown,
+  Trash2,
+  Loader2,
+  Download,
+  FolderOpen,
+  CheckCircle2,
+  Film,
+  Sparkles,
+  Music,
+  Flame,
+  X,
+} from "lucide-react";
+import { api } from "../api";
+import type {
+  AspectRatioType,
+  EditJobItem,
+  HotTrendItem,
+  OverlayStyleType,
+  PlatformType,
+} from "../types";
+
+interface MultiClipPanelProps {
+  jobs: EditJobItem[];
+  activeJob: EditJobItem | null;
+  initialTrend?: HotTrendItem | null;
+  onClearTrend?: () => void;
+  onSelectJob: (job: EditJobItem) => void;
+  onJobCreated: (job: EditJobItem) => void;
+  onJobDeleted: (jobId: string) => void;
+}
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / 1024).toFixed(0)} KB`;
+}
+
+export function MultiClipPanel({
+  jobs,
+  activeJob,
+  initialTrend,
+  onClearTrend,
+  onSelectJob,
+  onJobCreated,
+  onJobDeleted,
+}: MultiClipPanelProps) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [title, setTitle] = useState("多片段爆款自动混剪");
+  const [targetPlatform, setTargetPlatform] = useState<PlatformType>("douyin");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioType>("9:16");
+  const [speed, setSpeed] = useState(1.15);
+  const [maxSecPerClip, setMaxSecPerClip] = useState(4.0);
+  const [removeSilence, setRemoveSilence] = useState(true);
+  const [antiJumpCut, setAntiJumpCut] = useState(true);
+  const [transition, setTransition] = useState<"none" | "fade" | "fadewhite" | "wipeleft">("fade");
+  const [bgmPreset, setBgmPreset] = useState<"none" | "upbeat_pop" | "chill_lofi" | "tech_pulse">("upbeat_pop");
+  const [bgmFile, setBgmFile] = useState<File | null>(null);
+  const [bgmMode, setBgmMode] = useState<"duck" | "music_only">("duck");
+  const [overlayStyle, setOverlayStyle] = useState<OverlayStyleType>("douyin_neon");
+  const [headline, setHeadline] = useState("3秒看懂！高能混剪精华");
+  const [caption, setCaption] = useState("点赞收藏 · 完整内容不错过");
+  const [rendering, setRendering] = useState(false);
+  const [error, setError] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+
+  // Auto-populate settings when user clicks "套用开剪" from RadarView
+  useEffect(() => {
+    if (!initialTrend) return;
+    const isDy = initialTrend.platform === "douyin";
+    const cleanTopic = initialTrend.title.slice(0, 18);
+    setTargetPlatform(initialTrend.platform);
+    setAspectRatio(isDy ? "9:16" : "3:4");
+    setSpeed(isDy ? 1.15 : 1.05);
+    setMaxSecPerClip(isDy ? 3.5 : 4.5);
+    setTransition(isDy ? "fadewhite" : "fade");
+    setBgmPreset(isDy ? "upbeat_pop" : "chill_lofi");
+    setOverlayStyle(isDy ? "douyin_neon" : "xhs_editorial");
+    setTitle(`${cleanTopic} - 同款混剪`);
+    setHeadline(isDy ? `爆火！${cleanTopic}` : `${cleanTopic}｜保姆级合集`);
+    setCaption(isDy ? "点赞收藏 · 跟着热点拍一条" : "先码住备用 · 评论区看同款");
+  }, [initialTrend?.id]);
+
+  function addFiles(incoming: FileList | File[] | null) {
+    if (!incoming) return;
+    const arr = Array.from(incoming).filter(
+      (f) => f.type.startsWith("video/") || /\.(mp4|mov|webm|mkv|avi)$/i.test(f.name)
+    );
+    if (arr.length === 0) return;
+    setFiles((prev) => [...prev, ...arr]);
+    setError("");
+  }
+
+  function moveFile(idx: number, dir: -1 | 1) {
+    const target = idx + dir;
+    if (target < 0 || target >= files.length) return;
+    const copy = [...files];
+    [copy[idx], copy[target]] = [copy[target], copy[idx]];
+    setFiles(copy);
+  }
+
+  function removeFile(idx: number) {
+    setFiles((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  function applyPreset(preset: "dy" | "xhs" | "wide") {
+    if (preset === "dy") {
+      setTargetPlatform("douyin");
+      setAspectRatio("9:16");
+      setSpeed(1.15);
+      setMaxSecPerClip(3.5);
+      setTransition("fadewhite");
+      setBgmPreset("upbeat_pop");
+      setOverlayStyle("douyin_neon");
+    } else if (preset === "xhs") {
+      setTargetPlatform("xiaohongshu");
+      setAspectRatio("3:4");
+      setSpeed(1.05);
+      setMaxSecPerClip(4.5);
+      setTransition("fade");
+      setBgmPreset("chill_lofi");
+      setOverlayStyle("xhs_editorial");
+    } else {
+      setTargetPlatform("douyin");
+      setAspectRatio("16:9");
+      setSpeed(1.05);
+      setMaxSecPerClip(5.0);
+      setTransition("wipeleft");
+      setBgmPreset("tech_pulse");
+      setOverlayStyle("minimal_gold");
+    }
+  }
+
+  async function handleRender() {
+    if (files.length === 0) {
+      setError("请先拖入或选择至少 1 个本地视频片段");
+      return;
+    }
+    setRendering(true);
+    setError("");
+    try {
+      const fd = new FormData();
+      for (const f of files) {
+        fd.append("files", f);
+      }
+      if (bgmFile) {
+        fd.append("bgm_file", bgmFile);
+      }
+      fd.append("title", title);
+      fd.append("target_platform", targetPlatform);
+      fd.append("aspect_ratio", aspectRatio);
+      fd.append("speed", String(speed));
+      fd.append("max_sec_per_clip", String(maxSecPerClip));
+      fd.append("remove_silence", String(removeSilence));
+      fd.append("anti_jump_cut", String(antiJumpCut));
+      fd.append("transition", transition);
+      fd.append("bgm_preset", bgmPreset);
+      fd.append("bgm_mode", bgmMode);
+      fd.append("overlay_style", overlayStyle);
+      fd.append("headline", headline);
+      fd.append("caption", caption);
+
+      const job = await api.runMultiClipEdit(fd);
+      onJobCreated(job);
+      onSelectJob(job);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "多片段自动剪辑失败");
+    } finally {
+      setRendering(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {initialTrend && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs">
+          <div className="flex items-center gap-2 text-emerald-200">
+            <Flame className="h-4 w-4 text-amber-400" />
+            <span>
+              已一键套用{initialTrend.platform === "douyin" ? "抖音" : "小红书"}热点灵感：
+              <strong className="ml-1 text-white">「{initialTrend.title}」</strong>
+              （已自动配置对应画幅、花字标题、转场与 BGM，只需拖入你的视频片段即可成片！）
+            </span>
+          </div>
+          {onClearTrend && (
+            <button
+              type="button"
+              onClick={onClearTrend}
+              className="rounded-md p-1 text-emerald-300 hover:bg-emerald-500/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left: Multi-clip upload + Simple Settings */}
+        <div className="space-y-4 lg:col-span-7">
+          {/* Dropzone */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              addFiles(e.dataTransfer.files);
+            }}
+            className={`rounded-2xl border-2 border-dashed p-6 text-center transition ${
+              dragOver
+                ? "border-indigo-400 bg-indigo-500/10"
+                : "border-slate-700 bg-slate-900/60 hover:border-indigo-500/60"
+            }`}
+          >
+            <Upload className="mx-auto mb-2.5 h-8 w-8 text-indigo-400" />
+            <div className="text-sm font-semibold text-white">
+              拖入多个视频片段，或点击批量选择（MP4 / MOV / WebM）
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              自动统一画幅与帧率、切除开头静音、平滑转场拼接、自动配 BGM 并叠加爆款花字
+            </p>
+            <label className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500">
+              <Upload className="h-3.5 w-3.5" />
+              批量选择视频片段
+              <input
+                type="file"
+                accept="video/*"
+                multiple
+                className="hidden"
+                onChange={(e) => addFiles(e.target.files)}
+              />
+            </label>
+          </div>
+
+          {/* Uploaded clip queue */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-sm font-semibold text-white">
+                待剪辑片段队列（{files.length} 段）
+              </span>
+              {files.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFiles([])}
+                  className="text-xs text-slate-500 hover:text-rose-400"
+                >
+                  清空队列
+                </button>
+              )}
+            </div>
+
+            {files.length === 0 ? (
+              <div className="rounded-xl bg-slate-950/60 py-7 text-center text-xs text-slate-500">
+                尚未添加片段。上传 2~6 个实拍或素材片段即可体验一键自动混剪。
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {files.map((f, idx) => (
+                  <div
+                    key={`${f.name}-${idx}`}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-500/20 text-xs font-bold text-indigo-300">
+                        {idx + 1}
+                      </span>
+                      <Film className="h-4 w-4 shrink-0 text-slate-500" />
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-medium text-white">{f.name}</div>
+                        <div className="text-[11px] text-slate-500">{formatSize(f.size)}</div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => moveFile(idx, -1)}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveFile(idx, 1)}
+                        className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeFile(idx)}
+                        className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Presets, Transitions, BGM & Overlays */}
+          <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-white">
+                <Sparkles className="h-4 w-4 text-amber-400" />
+                成片风格、转场与 BGM 配乐
+              </span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyPreset("dy")}
+                  className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs text-cyan-300 hover:bg-cyan-500/20"
+                >
+                  抖音 9:16 快切
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPreset("xhs")}
+                  className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
+                >
+                  小红书 3:4 种草
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPreset("wide")}
+                  className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300 hover:bg-amber-500/20"
+                >
+                  横屏 16:9
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">成片名称</label>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">
+                  每段保留上限：<strong className="text-cyan-300">{maxSecPerClip}s</strong>
+                </label>
+                <input
+                  type="range"
+                  min="1.5"
+                  max="10"
+                  step="0.5"
+                  value={maxSecPerClip}
+                  onChange={(e) => setMaxSecPerClip(Number(e.target.value))}
+                  className="mt-2 w-full accent-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">
+                  全局倍速：<strong className="text-indigo-300">{speed.toFixed(2)}x</strong>
+                </label>
+                <input
+                  type="range"
+                  min="0.8"
+                  max="1.5"
+                  step="0.05"
+                  value={speed}
+                  onChange={(e) => setSpeed(Number(e.target.value))}
+                  className="mt-2 w-full accent-indigo-500"
+                />
+              </div>
+            </div>
+
+            {/* Transition & BGM Controls */}
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">片段转场效果</label>
+                <select
+                  value={transition}
+                  onChange={(e) => setTransition(e.target.value as "none" | "fade" | "fadewhite" | "wipeleft")}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                >
+                  <option value="fade">柔和叠化 (Fade)</option>
+                  <option value="fadewhite">闪白卡点 (抖音热门)</option>
+                  <option value="wipeleft">左滑切镜 (干货对比)</option>
+                  <option value="none">无转场硬切</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 flex items-center gap-1 text-[11px] text-slate-400">
+                  <Music className="h-3 w-3 text-cyan-400" /> BGM 背景音乐
+                </label>
+                <select
+                  value={bgmPreset}
+                  onChange={(e) => {
+                    setBgmPreset(e.target.value as "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse");
+                    setBgmFile(null);
+                  }}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                >
+                  <option value="upbeat_pop">内置：轻快卡点节奏</option>
+                  <option value="chill_lofi">内置：小红书舒缓氛围</option>
+                  <option value="tech_pulse">内置：科技脉冲节拍</option>
+                  <option value="none">不加 BGM</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-slate-400">音频混音模式</label>
+                <select
+                  value={bgmMode}
+                  onChange={(e) => setBgmMode(e.target.value as "duck" | "music_only")}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+                >
+                  <option value="duck">保留原声（BGM 轻声铺底）</option>
+                  <option value="music_only">纯音乐卡点（静音原声）</option>
+                </select>
+              </div>
+              <div className="flex items-center justify-between sm:col-span-3">
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-indigo-300 hover:text-indigo-200">
+                  <Upload className="h-3.5 w-3.5" />
+                  {bgmFile ? `已选自定义 BGM：${bgmFile.name}` : "或上传本地 MP3 / WAV 作为背景音乐"}
+                  <input
+                    type="file"
+                    accept="audio/*,.mp3,.wav,.m4a"
+                    className="hidden"
+                    onChange={(e) => setBgmFile(e.target.files?.[0] || null)}
+                  />
+                </label>
+                {bgmFile && (
+                  <button
+                    type="button"
+                    onClick={() => setBgmFile(null)}
+                    className="text-[11px] text-slate-500 hover:text-rose-400"
+                  >
+                    清除自定义音频
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <input
+                value={headline}
+                onChange={(e) => setHeadline(e.target.value)}
+                placeholder="顶部花字标题（留空不叠加）"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+              <input
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                placeholder="底部引导金句（可选）"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={removeSilence}
+                  onChange={(e) => setRemoveSilence(e.target.checked)}
+                  className="accent-indigo-500"
+                />
+                自动跳过片头静音
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={antiJumpCut}
+                  onChange={(e) => setAntiJumpCut(e.target.checked)}
+                  className="accent-indigo-500"
+                />
+                防跳切交替推镜
+              </label>
+              <select
+                value={overlayStyle}
+                onChange={(e) => setOverlayStyle(e.target.value as OverlayStyleType)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
+              >
+                <option value="douyin_neon">花字：抖音霓虹</option>
+                <option value="xhs_editorial">花字：小红书杂志</option>
+                <option value="minimal_gold">花字：极简黑金</option>
+                <option value="none">不加花字</option>
+              </select>
+            </div>
+
+            {error && (
+              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {error}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={rendering || files.length === 0}
+              onClick={handleRender}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-50"
+            >
+              {rendering ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  正在自动混剪 {files.length} 个片段（含转场与 BGM 混音）...
+                </>
+              ) : (
+                <>
+                  <Scissors className="h-4 w-4" />
+                  一键自动混剪成片（{aspectRatio} · {files.length} 段）
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Right: Output Preview & History */}
+        <div className="space-y-4 lg:col-span-5">
+          <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+              <span className="text-sm font-semibold text-white">成片预览（{jobs.length}）</span>
+              <div className="flex items-center gap-1.5">
+                {window.clipPulseDesktop?.isDesktop && activeJob?.output_url && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fname = activeJob.output_url.split("/").pop() || "";
+                      window.clipPulseDesktop?.revealExportFile(fname);
+                    }}
+                    className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:border-indigo-500/50"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    打开目录
+                  </button>
+                )}
+                {activeJob?.output_url && (
+                  <a
+                    href={activeJob.output_url}
+                    download={`${activeJob.title}.mp4`}
+                    className="flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    下载 MP4
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {activeJob?.output_url ? (
+              <div className="border-b border-slate-800">
+                <video
+                  key={activeJob.id}
+                  src={activeJob.output_url}
+                  controls
+                  className="max-h-[340px] w-full bg-black object-contain"
+                />
+                <div className="flex items-center justify-between px-4 py-2.5 text-xs text-slate-400">
+                  <span className="flex items-center gap-1.5 truncate text-white">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    {activeJob.title}
+                  </span>
+                  <span className="shrink-0">
+                    {activeJob.aspect_ratio} · {activeJob.output_duration.toFixed(1)}s ({activeJob.segments_count}段)
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="px-4 py-16 text-center text-xs text-slate-500">
+                在左侧上传多个视频片段并点击「一键自动混剪成片」，成片将直接在此播放并支持下载。
+              </div>
+            )}
+
+            {jobs.length > 0 && (
+              <div className="max-h-56 space-y-1.5 overflow-y-auto p-3">
+                {jobs.map((job) => (
+                  <div
+                    key={job.id}
+                    onClick={() => onSelectJob(job)}
+                    className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-xs transition ${
+                      activeJob?.id === job.id
+                        ? "border-indigo-500/60 bg-indigo-500/10"
+                        : "border-slate-800 bg-slate-950/50 hover:border-slate-700"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-slate-200">{job.title}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {job.target_platform === "douyin" ? "抖音" : "小红书"} · {job.aspect_ratio} ·{" "}
+                        {job.output_duration.toFixed(1)}s
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        await api.deleteEditJob(job.id);
+                        onJobDeleted(job.id);
+                      }}
+                      className="rounded p-1 text-slate-500 hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

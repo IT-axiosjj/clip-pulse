@@ -1,0 +1,198 @@
+export type PlatformType = "douyin" | "xiaohongshu";
+export type AspectRatioType = "original" | "9:16" | "3:4" | "16:9";
+export type OverlayStyleType = "none" | "douyin_neon" | "xhs_editorial" | "minimal_gold";
+
+export interface VideoMetrics {
+  likes: number;
+  comments: number;
+  shares: number;
+  collects: number;
+  views: number;
+}
+
+export interface VideoItem {
+  id: string;
+  platform: PlatformType;
+  title: string;
+  author: string;
+  category: string;
+  tags: string[];
+  share_url: string;
+  description: string;
+  metrics: VideoMetrics;
+  engagement_rate: number;
+  viral_score: number;
+  duration: number;
+  width: number;
+  height: number;
+  fps: number;
+  video_url: string;
+  thumbnail_url: string;
+  is_sample: boolean;
+  has_analysis: boolean;
+  created_at: string;
+}
+
+export interface StorySegment {
+  id: string;
+  stage: string;
+  label: string;
+  start: number;
+  end: number;
+  pacing_score: number;
+  hook_strength: number;
+  visual_note: string;
+  script_suggestion: string;
+  keep_recommended: boolean;
+}
+
+export interface VideoAnalysisResult {
+  video_id: string;
+  mode: "llm" | "heuristic";
+  summary: string;
+  viral_score: number;
+  hook_score: number;
+  pacing_score: number;
+  retention_score: number;
+  platform_fit_note: string;
+  detected_silences: Array<{ start: number; end: number }>;
+  scene_cuts: number[];
+  segments: StorySegment[];
+  rewrite_script: string;
+  editing_suggestions: string[];
+  created_at: string;
+}
+
+export interface RecipeItem {
+  id: string;
+  name: string;
+  platform: PlatformType;
+  description: string;
+  aspect_ratio: AspectRatioType;
+  speed: number;
+  remove_silence: boolean;
+  hook_seconds: number;
+  max_duration: number;
+  tags: string[];
+  is_builtin: boolean;
+  created_at: string;
+}
+
+export interface EditClipSegment {
+  start: number;
+  end: number;
+  label: string;
+  enabled?: boolean;
+}
+
+export interface SmartEditPlan {
+  id: string;
+  name: string;
+  tagline: string;
+  platform: PlatformType;
+  aspect_ratio: AspectRatioType;
+  speed: number;
+  remove_silence: boolean;
+  anti_jump_cut: boolean;
+  overlay_style: OverlayStyleType;
+  headline: string;
+  caption: string;
+  predicted_score: number;
+  reason: string;
+  segments: EditClipSegment[];
+}
+
+export interface SmartPlansResponse {
+  video_id: string;
+  duration: number;
+  scene_cuts: number[];
+  silences: Array<{ start: number; end: number }>;
+  plans: SmartEditPlan[];
+}
+
+export interface EditJobItem {
+  id: string;
+  video_id: string;
+  video_title: string;
+  recipe_id?: string | null;
+  title: string;
+  target_platform: PlatformType;
+  aspect_ratio: AspectRatioType;
+  speed: number;
+  status: "queued" | "processing" | "completed" | "failed";
+  output_url: string;
+  output_duration: number;
+  segments_count: number;
+  error_message: string;
+  created_at: string;
+}
+
+export interface DashboardData {
+  stats: {
+    total_videos: number;
+    douyin_count: number;
+    xiaohongshu_count: number;
+    analyzed_count: number;
+    exports_count: number;
+    recipes_count: number;
+    avg_engagement_rate: number;
+    avg_viral_score: number;
+  };
+  top_videos: VideoItem[];
+  recent_jobs: EditJobItem[];
+}
+
+export interface AISettings {
+  provider_name: string;
+  base_url: string;
+  api_key: string;
+  model: string;
+  enabled: boolean;
+}
+
+export interface HotTrendItem {
+  id: string;
+  platform: PlatformType;
+  source_type: string;
+  keyword: string;
+  title: string;
+  description: string;
+  url: string;
+  cover_url: string;
+  hot_value: number;
+  heat_score: number;
+  video_count: number;
+  tag_label: string;
+  rank_pos: number;
+  captured_at: string;
+}
+
+export interface RadarConfig {
+  auto_capture_enabled: boolean;
+  interval_minutes: number;
+  last_sync_at: string;
+}
+
+export interface WatchKeywordItem {
+  id: string;
+  keyword: string;
+  platform: "all" | PlatformType;
+  auto_enabled: boolean;
+  last_captured_at: string;
+  created_at: string;
+}
+
+export interface ClipPulseDesktopBridge {
+  isDesktop: boolean;
+  platform: string;
+  openExportsFolder: () => Promise<{ ok: boolean; path?: string }>;
+  revealExportFile: (filename: string) => Promise<{ ok: boolean; path?: string }>;
+  openInBrowser: () => Promise<{ ok: boolean }>;
+  openVideoWindow?: (url: string, title?: string) => Promise<{ ok: boolean }>;
+}
+
+declare global {
+  interface Window {
+    clipPulseDesktop?: ClipPulseDesktopBridge;
+  }
+}

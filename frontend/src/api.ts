@@ -1,0 +1,234 @@
+import type {
+  AISettings,
+  AspectRatioType,
+  DashboardData,
+  EditClipSegment,
+  EditJobItem,
+  HotTrendItem,
+  OverlayStyleType,
+  PlatformType,
+  RadarConfig,
+  RecipeItem,
+  SmartPlansResponse,
+  VideoAnalysisResult,
+  VideoItem,
+  WatchKeywordItem,
+} from "./types";
+
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, options);
+  if (!res.ok) {
+    let msg = `请求失败 (${res.status})`;
+    try {
+      const data = await res.json();
+      if (data?.detail) msg = String(data.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  getDashboard: () => request<DashboardData>("/api/dashboard"),
+
+  listVideos: (params?: { platform?: string; search?: string; sort_by?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.platform && params.platform !== "all") sp.set("platform", params.platform);
+    if (params?.search) sp.set("search", params.search);
+    if (params?.sort_by) sp.set("sort_by", params.sort_by);
+    const qs = sp.toString();
+    return request<VideoItem[]>(`/api/videos${qs ? `?${qs}` : ""}`);
+  },
+
+  uploadVideo: (formData: FormData) =>
+    request<VideoItem>("/api/videos/upload", {
+      method: "POST",
+      body: formData,
+    }),
+
+  importLink: (payload: {
+    share_text: string;
+    platform?: PlatformType;
+    title?: string;
+    author?: string;
+    category?: string;
+    likes?: number;
+    comments?: number;
+    shares?: number;
+    collects?: number;
+    views?: number;
+  }) =>
+    request<VideoItem>("/api/videos/import-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  attachMedia: (videoId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<VideoItem>(`/api/videos/${videoId}/attach-media`, {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  deleteVideo: (videoId: string) =>
+    request<{ deleted: boolean }>(`/api/videos/${videoId}`, { method: "DELETE" }),
+
+  analyzeVideo: (videoId: string, useLlm = true, focus = "综合爆款拆解") =>
+    request<VideoAnalysisResult>(`/api/videos/${videoId}/analyze`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ use_llm: useLlm, focus }),
+    }),
+
+  getAnalysis: (videoId: string) =>
+    request<VideoAnalysisResult>(`/api/videos/${videoId}/analysis`),
+
+  listRecipes: () => request<RecipeItem[]>("/api/recipes"),
+
+  createRecipe: (payload: {
+    name: string;
+    platform: PlatformType;
+    description: string;
+    aspect_ratio: AspectRatioType;
+    speed: number;
+    remove_silence: boolean;
+    hook_seconds: number;
+    max_duration: number;
+    tags: string[];
+  }) =>
+    request<RecipeItem>("/api/recipes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteRecipe: (recipeId: string) =>
+    request<{ deleted: boolean }>(`/api/recipes/${recipeId}`, { method: "DELETE" }),
+
+  getSmartEditPlans: (videoId: string) =>
+    request<SmartPlansResponse>(`/api/edit/smart-plans/${videoId}`),
+
+  runAutoEdit: (payload: {
+    video_id: string;
+    recipe_id?: string | null;
+    title: string;
+    target_platform: PlatformType;
+    aspect_ratio: AspectRatioType;
+    speed: number;
+    remove_silence: boolean;
+    anti_jump_cut: boolean;
+    overlay_style: OverlayStyleType;
+    headline: string;
+    caption: string;
+    segments: EditClipSegment[];
+  }) =>
+    request<EditJobItem>("/api/edit/auto", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  runDualExport: (payload: {
+    video_id: string;
+    title: string;
+    speed: number;
+    remove_silence: boolean;
+    anti_jump_cut: boolean;
+    headline: string;
+    caption: string;
+    segments: EditClipSegment[];
+  }) =>
+    request<EditJobItem[]>("/api/edit/dual-export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  runMultiClipEdit: (formData: FormData) =>
+    request<EditJobItem>("/api/edit/multi-clip", {
+      method: "POST",
+      body: formData,
+    }),
+
+  listEditJobs: () => request<EditJobItem[]>("/api/edit/jobs"),
+
+  deleteEditJob: (jobId: string) =>
+    request<{ deleted: boolean }>(`/api/edit/jobs/${jobId}`, { method: "DELETE" }),
+
+  getAISettings: () => request<AISettings>("/api/settings/ai"),
+
+  saveAISettings: (payload: AISettings) =>
+    request<AISettings>("/api/settings/ai", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getRadarHot: () =>
+    request<{
+      config: RadarConfig;
+      douyin: HotTrendItem[];
+      xiaohongshu: HotTrendItem[];
+    }>("/api/radar/hot"),
+
+  syncRadarHot: () =>
+    request<{ douyin_count: number; xiaohongshu_count: number; total: number; synced_at: string }>(
+      "/api/radar/sync",
+      { method: "POST" }
+    ),
+
+  searchRadarKeyword: (payload: {
+    keyword: string;
+    platform: "all" | PlatformType;
+    min_heat: number;
+    limit?: number;
+  }) =>
+    request<{ keyword: string; platform: string; count: number; items: HotTrendItem[] }>(
+      "/api/radar/search",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  listWatchKeywords: () => request<WatchKeywordItem[]>("/api/radar/watchlist"),
+
+  addWatchKeyword: (keyword: string, platform: "all" | PlatformType = "all") =>
+    request<WatchKeywordItem>("/api/radar/watchlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keyword, platform }),
+    }),
+
+  deleteWatchKeyword: (kwId: string) =>
+    request<{ deleted: boolean }>(`/api/radar/watchlist/${kwId}`, { method: "DELETE" }),
+
+  updateRadarConfig: (cfg: RadarConfig) =>
+    request<RadarConfig>("/api/radar/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cfg),
+    }),
+
+  importRadarItem: (item: HotTrendItem) =>
+    request<VideoItem>("/api/radar/import-to-library", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        platform: item.platform,
+        title: item.title,
+        description: item.description,
+        url: item.url,
+        keyword: item.keyword,
+        hot_value: item.hot_value,
+        heat_score: item.heat_score,
+        tag_label: item.tag_label,
+      }),
+    }),
+};

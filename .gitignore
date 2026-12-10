@@ -1,0 +1,19 @@
+# Python & Backend
+backend/.venv/
+backend/data/
+backend/storage/
+**/__pycache__/
+*.py[cod]
+
+# Node & Frontend / Desktop
+**/node_modules/
+frontend/dist/
+release/
+
+# Env & Logs
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
