@@ -256,7 +256,7 @@ async def fetch_xiaohongshu_hot_trends(limit: int = 32) -> list[dict[str, Any]]:
                 "id": _stable_id("xhs-hot", topic),
                 "platform": "xiaohongshu",
                 "source_type": "xhs_niche_hot",
-                "keyword": niche,
+                "keyword": "",
                 "title": topic,
                 "description": f"小红书「{niche}」高频热搜选题 · 点击直达站内高热笔记，或一键套用开剪",
                 "url": link,
