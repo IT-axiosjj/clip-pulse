@@ -29,15 +29,6 @@ function formatHotValue(v: number): string {
   return String(v);
 }
 
-const XHS_COVER_PALETTES = [
-  "from-rose-500 to-pink-500",
-  "from-orange-400 to-rose-500",
-  "from-fuchsia-500 to-purple-600",
-  "from-amber-400 to-orange-500",
-  "from-emerald-400 to-teal-500",
-  "from-indigo-500 to-violet-500",
-];
-
 function sourceLabel(src: string): string {
   if (src === "douyin_billboard" || src === "douyin_billboard_match") return "抖音实时热榜";
   if (src === "douyin_public_index") return "抖音公开索引";
@@ -582,67 +573,27 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
             </div>
           ) : (
             <div className="max-h-[540px] space-y-2 overflow-y-auto pr-1">
-              {xhsHot.map((item, idx) => (
+              {xhsHot.map((item) => (
                 <div
                   key={item.id}
                   className="flex items-center justify-between gap-3 rounded-xl border border-slate-800/80 bg-slate-950/70 px-3 py-2.5 transition hover:border-rose-500/40"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <span
-                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-bold ${
-                        item.rank_pos <= 3
-                          ? "bg-rose-500/20 text-rose-300"
-                          : "bg-slate-800 text-slate-400"
-                      }`}
-                    >
-                      {item.rank_pos || idx + 1}
-                    </span>
-
-                    {/* Styled visual cover thumbnail (auto-uses real cover_url if available) */}
-                    <button
-                      type="button"
-                      onClick={() => openTrendVideo(item)}
-                      title="点击播放查看小红书热门笔记"
-                      className={`group relative flex h-11 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-800 bg-gradient-to-br ${
-                        XHS_COVER_PALETTES[idx % XHS_COVER_PALETTES.length]
-                      }`}
-                    >
-                      {item.cover_url ? (
-                        <img
-                          src={item.cover_url}
-                          alt={item.title}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover transition group-hover:scale-105"
-                        />
-                      ) : (
-                        <span className="select-none text-base font-black text-white/35">
-                          {item.title.slice(0, 1)}
-                        </span>
-                      )}
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/20 transition group-hover:bg-black/40">
-                        <Play className="h-3.5 w-3.5 fill-white text-white drop-shadow" />
-                      </div>
-                    </button>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openTrendVideo(item)}
-                          className="truncate text-left text-xs font-medium text-white hover:text-rose-300"
-                        >
-                          {item.title}
-                        </button>
-                        {item.tag_label && (
-                          <span className="shrink-0 whitespace-nowrap rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
-                            {item.tag_label}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                        热度 {item.heat_score} · {item.description}
-                      </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="shrink-0 whitespace-nowrap rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-300">
+                        热度 {item.heat_score}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openTrendVideo(item)}
+                        className="truncate text-left text-xs font-medium text-white hover:text-rose-300"
+                      >
+                        {item.title}
+                      </button>
                     </div>
+                    <p className="mt-1 line-clamp-1 text-[11px] text-slate-500">
+                      {item.description}
+                    </p>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
