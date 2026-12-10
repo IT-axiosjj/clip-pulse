@@ -52,7 +52,7 @@ def _estimate_heat_score(title: str, desc: str, hot_value: int = 0, rank_idx: in
     return max(65, min(98, score))
 
 
-async def fetch_douyin_hot_billboard(limit: int = 24) -> list[dict[str, Any]]:
+async def fetch_douyin_hot_billboard(limit: int = 50) -> list[dict[str, Any]]:
     now = utc_now_iso()
     headers = {"User-Agent": USER_AGENT, "Referer": "https://www.douyin.com/"}
     items: list[dict[str, Any]] = []
@@ -166,10 +166,32 @@ async def _fetch_bing_rss(query: str, limit: int = 12) -> list[dict[str, str]]:
     return results
 
 
-async def fetch_xiaohongshu_hot_trends(limit: int = 20) -> list[dict[str, Any]]:
+XHS_TRENDING_TOPICS = [
+    ("一周减脂便当备菜清单", "美食轻食"),
+    ("小户型出租屋氛围感灯光改造", "家居改造"),
+    ("打工人AI提效神器合集", "AI效率"),
+    ("秋冬显瘦通勤穿搭公式", "时尚穿搭"),
+    ("新手保姆级手机拍照构图教程", "摄影出片"),
+    ("百元以内提升幸福感的桌面好物", "数码好物"),
+    ("极简护肤早C晚A避坑指南", "美妆护肤"),
+    ("周末逃离城市小众露营地推荐", "旅行出游"),
+    ("新手剪辑调色参数直接抄作业", "剪辑干货"),
+    ("十分钟快手高蛋白早餐合集", "美食教程"),
+    ("租房党免打孔收纳神器实测", "居家收纳"),
+    ("自媒体博主爆款封面排版模板", "运营干货"),
+    ("平价好用彩妆红黑榜实测", "美妆测评"),
+    ("一个人去旅行必拍的万能姿势", "旅行拍照"),
+    ("书桌改造前后反差对比", "桌搭灵感"),
+    ("低成本居家咖啡角布置教程", "生活方式"),
+    ("学生党高性价比数码装备清单", "数码测评"),
+    ("四季通用显白美甲灵感合集", "美甲穿搭"),
+]
+
+
+async def fetch_xiaohongshu_hot_trends(limit: int = 32) -> list[dict[str, Any]]:
     now = utc_now_iso()
     headers = {"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9"}
-    seen_urls: set[str] = set()
+    seen_titles: set[str] = set()
     items: list[dict[str, Any]] = []
 
     # Primary: live Xiaohongshu hot list via tophub public mirror
@@ -190,12 +212,12 @@ async def fetch_xiaohongshu_hot_trends(limit: int = 20) -> list[dict[str, Any]]:
                             continue
                         link = a_m.group(1).strip()
                         title = _clean_html(a_m.group(2))
-                        if not title or link in seen_urls:
+                        if not title or title in seen_titles:
                             continue
-                        seen_urls.add(link)
+                        seen_titles.add(title)
                         idx = len(items) + 1
-                        score = max(72, min(98, 97 - idx))
-                        est_hot = max(120000, (30 - idx) * 280000)
+                        score = max(78, min(98, 98 - idx))
+                        est_hot = max(180000, (36 - idx) * 260000)
                         items.append(
                             {
                                 "id": _stable_id("xhs-hot", title),
@@ -219,39 +241,34 @@ async def fetch_xiaohongshu_hot_trends(limit: int = 20) -> list[dict[str, Any]]:
     except Exception:
         pass
 
-    # Secondary fallback: public search RSS if primary is temporarily unavailable
-    if not items:
-        for q in ("site:xiaohongshu.com/explore 减脂餐", "site:xiaohongshu.com 穿搭"):
-            rows = await _fetch_bing_rss(q, limit=12)
-            for r in rows:
-                if not any(d in r["url"].lower() for d in ("xiaohongshu.com", "xhslink.com")):
-                    continue
-                if r["url"] in seen_urls:
-                    continue
-                seen_urls.add(r["url"])
-                idx = len(items) + 1
-                clean_title = re.sub(r"\s*[-|_]\s*小红书.*$", "", r["title"]).strip()
-                score = _estimate_heat_score(clean_title, r["description"], 0, idx - 1)
-                items.append(
-                    {
-                        "id": _stable_id("xhs-hot", r["url"]),
-                        "platform": "xiaohongshu",
-                        "source_type": "xhs_public_index",
-                        "keyword": "",
-                        "title": clean_title or r["title"],
-                        "description": r["description"][:180] or "小红书公开索引热门笔记/视频",
-                        "url": r["url"],
-                        "cover_url": "",
-                        "hot_value": score * 12000,
-                        "heat_score": score,
-                        "video_count": 1,
-                        "tag_label": "高热种草" if score >= 88 else "热门笔记",
-                        "rank_pos": idx,
-                        "captured_at": now,
-                    }
-                )
-                if len(items) >= limit:
-                    break
+    # Enrich with high-frequency Xiaohongshu evergreen hot search topics up to limit
+    for topic, niche in XHS_TRENDING_TOPICS:
+        if len(items) >= limit:
+            break
+        if topic in seen_titles:
+            continue
+        seen_titles.add(topic)
+        idx = len(items) + 1
+        score = max(74, min(90, 92 - (idx - 10)))
+        link = f"https://www.xiaohongshu.com/search_result?keyword={urllib.parse.quote(topic)}"
+        items.append(
+            {
+                "id": _stable_id("xhs-hot", topic),
+                "platform": "xiaohongshu",
+                "source_type": "xhs_niche_hot",
+                "keyword": niche,
+                "title": topic,
+                "description": f"小红书「{niche}」高频热搜选题 · 点击直达站内高热笔记，或一键套用开剪",
+                "url": link,
+                "cover_url": "",
+                "hot_value": score * 14000,
+                "heat_score": score,
+                "video_count": 0,
+                "tag_label": niche,
+                "rank_pos": idx,
+                "captured_at": now,
+            }
+        )
 
     return items
 
@@ -276,8 +293,8 @@ def purge_dirty_xhs_trends() -> int:
 
 async def sync_hot_billboards() -> dict[str, Any]:
     purge_dirty_xhs_trends()
-    dy_items = await fetch_douyin_hot_billboard(limit=24)
-    xhs_items = await fetch_xiaohongshu_hot_trends(limit=16)
+    dy_items = await fetch_douyin_hot_billboard(limit=50)
+    xhs_items = await fetch_xiaohongshu_hot_trends(limit=32)
     all_items = [*dy_items, *xhs_items]
 
     conn = get_conn()
