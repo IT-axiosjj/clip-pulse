@@ -166,49 +166,92 @@ async def _fetch_bing_rss(query: str, limit: int = 12) -> list[dict[str, str]]:
     return results
 
 
-async def fetch_xiaohongshu_hot_trends(limit: int = 16) -> list[dict[str, Any]]:
+async def fetch_xiaohongshu_hot_trends(limit: int = 20) -> list[dict[str, Any]]:
     now = utc_now_iso()
-    queries = [
-        "site:xiaohongshu.com 热门 爆款",
-        "site:xiaohongshu.com 干货 教程",
-    ]
+    headers = {"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9"}
     seen_urls: set[str] = set()
     items: list[dict[str, Any]] = []
 
-    for q in queries:
-        rows = await _fetch_bing_rss(q, limit=15)
-        for r in rows:
-            if not any(d in r["url"].lower() for d in ("xiaohongshu.com", "xhslink.com")):
-                continue
-            if r["url"] in seen_urls:
-                continue
-            seen_urls.add(r["url"])
-            idx = len(items) + 1
-            clean_title = re.sub(r"\s*[-|_]\s*小红书.*$", "", r["title"]).strip()
-            score = _estimate_heat_score(clean_title, r["description"], 0, idx - 1)
-            est_hot = score * 12000 + max(0, (20 - idx)) * 18000
-            items.append(
-                {
-                    "id": _stable_id("xhs-hot", r["url"]),
-                    "platform": "xiaohongshu",
-                    "source_type": "xhs_public_index",
-                    "keyword": "",
-                    "title": clean_title or r["title"],
-                    "description": r["description"][:180] or "小红书公开索引热门笔记/视频",
-                    "url": r["url"],
-                    "cover_url": "",
-                    "hot_value": est_hot,
-                    "heat_score": score,
-                    "video_count": 1,
-                    "tag_label": "高热种草" if score >= 88 else "热门笔记",
-                    "rank_pos": idx,
-                    "captured_at": now,
-                }
-            )
-            if len(items) >= limit:
-                break
-        if len(items) >= limit:
-            break
+    # Primary: live Xiaohongshu hot list via tophub public mirror
+    try:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+            resp = await client.get("https://tophub.today/n/L4MdA5ldxD", headers=headers)
+            if resp.status_code == 200:
+                table_m = re.search(r"<table[^>]*>.*?</table>", resp.text, re.S)
+                if table_m:
+                    tr_list = re.findall(r"<tr[^>]*>(.*?)</tr>", table_m.group(0), re.S)
+                    for tr in tr_list:
+                        a_m = re.search(
+                            r'<a[^>]*href="(https?://(?:www\.)?xiaohongshu\.com/[^"]+)"[^>]*>(.*?)</a>',
+                            tr,
+                            re.S,
+                        )
+                        if not a_m:
+                            continue
+                        link = a_m.group(1).strip()
+                        title = _clean_html(a_m.group(2))
+                        if not title or link in seen_urls:
+                            continue
+                        seen_urls.add(link)
+                        idx = len(items) + 1
+                        score = max(72, min(98, 97 - idx))
+                        est_hot = max(120000, (30 - idx) * 280000)
+                        items.append(
+                            {
+                                "id": _stable_id("xhs-hot", title),
+                                "platform": "xiaohongshu",
+                                "source_type": "xhs_live_billboard",
+                                "keyword": "",
+                                "title": title,
+                                "description": f"小红书实时热榜第 {idx} 名 · 点击播放查看热议笔记/视频，或一键套用开剪",
+                                "url": link,
+                                "cover_url": "",
+                                "hot_value": est_hot,
+                                "heat_score": score,
+                                "video_count": 0,
+                                "tag_label": "爆" if idx <= 3 else ("热" if idx <= 10 else "热榜"),
+                                "rank_pos": idx,
+                                "captured_at": now,
+                            }
+                        )
+                        if len(items) >= limit:
+                            break
+    except Exception:
+        pass
+
+    # Secondary fallback: public search RSS if primary is temporarily unavailable
+    if not items:
+        for q in ("site:xiaohongshu.com/explore 减脂餐", "site:xiaohongshu.com 穿搭"):
+            rows = await _fetch_bing_rss(q, limit=12)
+            for r in rows:
+                if not any(d in r["url"].lower() for d in ("xiaohongshu.com", "xhslink.com")):
+                    continue
+                if r["url"] in seen_urls:
+                    continue
+                seen_urls.add(r["url"])
+                idx = len(items) + 1
+                clean_title = re.sub(r"\s*[-|_]\s*小红书.*$", "", r["title"]).strip()
+                score = _estimate_heat_score(clean_title, r["description"], 0, idx - 1)
+                items.append(
+                    {
+                        "id": _stable_id("xhs-hot", r["url"]),
+                        "platform": "xiaohongshu",
+                        "source_type": "xhs_public_index",
+                        "keyword": "",
+                        "title": clean_title or r["title"],
+                        "description": r["description"][:180] or "小红书公开索引热门笔记/视频",
+                        "url": r["url"],
+                        "cover_url": "",
+                        "hot_value": score * 12000,
+                        "heat_score": score,
+                        "video_count": 1,
+                        "tag_label": "高热种草" if score >= 88 else "热门笔记",
+                        "rank_pos": idx,
+                        "captured_at": now,
+                    }
+                )
+                if len(items) >= limit:
+                    break
 
     return items
 
