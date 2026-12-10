@@ -3,12 +3,14 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -16,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.database import (
     BGM_DIR,
+    DB_PATH,
     EXPORTS_DIR,
     STORAGE_DIR,
     THUMBNAILS_DIR,
@@ -42,6 +45,7 @@ from app.models import (
     RadarImportRequest,
     RecipeCreateRequest,
     VideoImportLinkRequest,
+    VideoUpdateRequest,
     WatchKeywordCreateRequest,
 )
 from app.services.analyzer_service import analyze_video
@@ -51,20 +55,25 @@ from app.services.ffmpeg_service import (
     ensure_builtin_bgm,
     generate_demo_video,
     generate_thumbnail,
+    get_ffmpeg_bin,
     probe_video,
     render_auto_edit,
     render_multi_clip_edit,
 )
 from app.services.parser_service import parse_share_text
-from app.services.radar_service import search_keyword_hot_videos, sync_hot_billboards
+from app.services.radar_service import (
+    purge_dirty_xhs_trends,
+    search_keyword_hot_videos,
+    sync_hot_billboards,
+)
 
 
-def _seed_sample_videos() -> None:
+def _seed_sample_videos(force_restore: bool = False) -> int:
     conn = get_conn()
     try:
         count = conn.execute("SELECT COUNT(*) AS c FROM videos").fetchone()["c"]
-        if count > 0:
-            return
+        if count > 0 and not force_restore:
+            return 0
 
         samples = [
             {
@@ -150,7 +159,11 @@ def _seed_sample_videos() -> None:
         ]
 
         now = utc_now_iso()
+        inserted = 0
         for item in samples:
+            existing = conn.execute("SELECT 1 FROM videos WHERE id = ?", (item["id"],)).fetchone()
+            if existing:
+                continue
             vid_file = UPLOADS_DIR / f"{item['id']}.mp4"
             thumb_file = THUMBNAILS_DIR / f"{item['id']}.jpg"
             if not vid_file.exists():
@@ -206,7 +219,9 @@ def _seed_sample_videos() -> None:
                     now,
                 ),
             )
+            inserted += 1
         conn.commit()
+        return inserted
     finally:
         conn.close()
 
@@ -550,6 +565,56 @@ async def attach_video_media(video_id: str, file: UploadFile = File(...)) -> dic
         conn.close()
 
 
+@app.post("/api/videos/restore-samples")
+def restore_sample_videos() -> dict[str, int]:
+    restored = _seed_sample_videos(force_restore=True)
+    return {"restored": restored}
+
+
+@app.put("/api/videos/{video_id}")
+def update_video(video_id: str, req: VideoUpdateRequest) -> dict[str, Any]:
+    row = get_video_row(video_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="视频不存在")
+
+    title = (req.title if req.title is not None else row["title"]).strip() or row["title"]
+    author = (req.author if req.author is not None else row["author"]).strip() or row["author"]
+    category = (req.category if req.category is not None else row["category"]).strip() or row["category"]
+    tags_json = (
+        json.dumps([t.strip().lstrip("#") for t in req.tags if t.strip()], ensure_ascii=False)
+        if req.tags is not None
+        else row["tags_json"]
+    )
+    likes = req.likes if req.likes is not None else row["likes"]
+    comments = req.comments if req.comments is not None else row["comments"]
+    shares = req.shares if req.shares is not None else row["shares"]
+    collects = req.collects if req.collects is not None else row["collects"]
+    views = req.views if req.views is not None else row["views"]
+    eng, viral = compute_engagement_and_viral(likes, comments, shares, collects, views)
+
+    conn = get_conn()
+    try:
+        conn.execute(
+            """
+            UPDATE videos
+            SET title = ?, author = ?, category = ?, tags_json = ?,
+                likes = ?, comments = ?, shares = ?, collects = ?, views = ?,
+                engagement_rate = ?, viral_score = ?
+            WHERE id = ?
+            """,
+            (title, author, category, tags_json, likes, comments, shares, collects, views, eng, viral, video_id),
+        )
+        conn.commit()
+        updated = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+        has_an = (
+            conn.execute("SELECT 1 FROM analyses WHERE video_id = ?", (video_id,)).fetchone()
+            is not None
+        )
+        return row_to_video_dict(updated, has_an)
+    finally:
+        conn.close()
+
+
 @app.delete("/api/videos/{video_id}")
 def delete_video(video_id: str) -> dict[str, bool]:
     conn = get_conn()
@@ -633,6 +698,9 @@ def list_recipes() -> list[dict[str, Any]]:
                 "remove_silence": bool(r["remove_silence"]),
                 "hook_seconds": r["hook_seconds"],
                 "max_duration": r["max_duration"],
+                "transition": r["transition"] if "transition" in r.keys() else "fade",
+                "bgm_preset": r["bgm_preset"] if "bgm_preset" in r.keys() else "upbeat_pop",
+                "overlay_style": r["overlay_style"] if "overlay_style" in r.keys() else "douyin_neon",
                 "tags": json.loads(r["tags_json"] or "[]"),
                 "is_builtin": bool(r["is_builtin"]),
                 "created_at": r["created_at"],
@@ -653,8 +721,9 @@ def create_recipe(req: RecipeCreateRequest) -> dict[str, Any]:
             """
             INSERT INTO recipes (
                 id, name, platform, description, aspect_ratio, speed,
-                remove_silence, hook_seconds, max_duration, tags_json, is_builtin, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                remove_silence, hook_seconds, max_duration, transition,
+                bgm_preset, overlay_style, tags_json, is_builtin, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
             """,
             (
                 recipe_id,
@@ -666,6 +735,9 @@ def create_recipe(req: RecipeCreateRequest) -> dict[str, Any]:
                 1 if req.remove_silence else 0,
                 req.hook_seconds,
                 req.max_duration,
+                req.transition,
+                req.bgm_preset,
+                req.overlay_style,
                 json.dumps(req.tags, ensure_ascii=False),
                 now,
             ),
@@ -676,6 +748,48 @@ def create_recipe(req: RecipeCreateRequest) -> dict[str, Any]:
             **req.model_dump(),
             "is_builtin": False,
             "created_at": now,
+        }
+    finally:
+        conn.close()
+
+
+@app.put("/api/recipes/{recipe_id}")
+def update_recipe(recipe_id: str, req: RecipeCreateRequest) -> dict[str, Any]:
+    conn = get_conn()
+    try:
+        row = conn.execute("SELECT * FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="配方不存在")
+        conn.execute(
+            """
+            UPDATE recipes
+            SET name = ?, platform = ?, description = ?, aspect_ratio = ?, speed = ?,
+                remove_silence = ?, hook_seconds = ?, max_duration = ?,
+                transition = ?, bgm_preset = ?, overlay_style = ?, tags_json = ?
+            WHERE id = ?
+            """,
+            (
+                req.name.strip(),
+                req.platform,
+                req.description.strip(),
+                req.aspect_ratio,
+                req.speed,
+                1 if req.remove_silence else 0,
+                req.hook_seconds,
+                req.max_duration,
+                req.transition,
+                req.bgm_preset,
+                req.overlay_style,
+                json.dumps(req.tags, ensure_ascii=False),
+                recipe_id,
+            ),
+        )
+        conn.commit()
+        return {
+            "id": recipe_id,
+            **req.model_dump(),
+            "is_builtin": bool(row["is_builtin"]),
+            "created_at": row["created_at"],
         }
     finally:
         conn.close()
@@ -1019,6 +1133,16 @@ def run_dual_platform_export(req: DualPlatformExportRequest) -> list[dict[str, A
     return [dy_job, xhs_job]
 
 
+@app.get("/api/edit/bgm/{preset}")
+def preview_builtin_bgm(preset: str):
+    if preset not in ("upbeat_pop", "chill_lofi", "tech_pulse"):
+        raise HTTPException(status_code=404, detail="未知 BGM 预设")
+    path = ensure_builtin_bgm(BGM_DIR, preset)
+    if not path or not path.exists():
+        raise HTTPException(status_code=500, detail="内置 BGM 生成失败")
+    return FileResponse(path, media_type="audio/mp4")
+
+
 @app.post("/api/edit/multi-clip")
 async def run_multi_clip_auto_edit(
     files: list[UploadFile] = File(...),
@@ -1028,6 +1152,7 @@ async def run_multi_clip_auto_edit(
     aspect_ratio: str = Form("9:16"),
     speed: float = Form(1.1),
     max_sec_per_clip: float = Form(4.0),
+    clip_durations: str = Form(""),
     remove_silence: bool = Form(True),
     anti_jump_cut: bool = Form(True),
     transition: str = Form("fade"),
@@ -1078,12 +1203,22 @@ async def run_multi_clip_auto_edit(
         out_path = EXPORTS_DIR / f"{job_id}.mp4"
         now = utc_now_iso()
 
+        parsed_clip_durs: list[float] | None = None
+        if clip_durations.strip():
+            try:
+                raw_list = json.loads(clip_durations)
+                if isinstance(raw_list, list):
+                    parsed_clip_durs = [float(x) for x in raw_list]
+            except Exception:
+                parsed_clip_durs = None
+
         render_info = render_multi_clip_edit(
             clip_paths=saved_paths,
             output_path=out_path,
             aspect_ratio=aspect_ratio,
             speed=speed,
             max_sec_per_clip=max_sec_per_clip,
+            clip_max_durations=parsed_clip_durs,
             remove_silence=remove_silence,
             anti_jump_cut=anti_jump_cut,
             transition=transition,
@@ -1181,6 +1316,21 @@ def list_edit_jobs() -> list[dict[str, Any]]:
         conn.close()
 
 
+@app.delete("/api/edit/jobs/failed")
+def clear_failed_edit_jobs() -> dict[str, int]:
+    conn = get_conn()
+    try:
+        rows = conn.execute("SELECT id, output_path FROM edit_jobs WHERE status = 'failed'").fetchall()
+        conn.execute("DELETE FROM edit_jobs WHERE status = 'failed'")
+        conn.commit()
+        for r in rows:
+            if r["output_path"]:
+                Path(r["output_path"]).unlink(missing_ok=True)
+        return {"deleted": len(rows)}
+    finally:
+        conn.close()
+
+
 @app.delete("/api/edit/jobs/{job_id}")
 def delete_edit_job(job_id: str) -> dict[str, bool]:
     conn = get_conn()
@@ -1207,6 +1357,87 @@ def update_ai_settings(cfg: AISettingsModel) -> dict[str, Any]:
     return save_ai_settings(cfg.model_dump())
 
 
+@app.post("/api/settings/ai/test")
+async def test_ai_settings(cfg: AISettingsModel) -> dict[str, Any]:
+    if not (cfg.api_key or "").strip():
+        return {"ok": False, "latency_ms": 0, "message": "请先填写 API Key 再测试连通性"}
+    base_url = (cfg.base_url or "https://api.openai.com/v1").rstrip("/")
+    model = (cfg.model or "gpt-4o-mini").strip()
+    t0 = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{base_url}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {cfg.api_key.strip()}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model,
+                    "max_tokens": 12,
+                    "messages": [{"role": "user", "content": "ping"}],
+                },
+            )
+            ms = int((time.perf_counter() - t0) * 1000)
+            if resp.status_code == 200:
+                return {"ok": True, "latency_ms": ms, "message": f"连接成功（{model} · {ms}ms）"}
+            return {
+                "ok": False,
+                "latency_ms": ms,
+                "message": f"接口返回 {resp.status_code}：{resp.text[:160]}",
+            }
+    except Exception as exc:
+        ms = int((time.perf_counter() - t0) * 1000)
+        return {"ok": False, "latency_ms": ms, "message": f"连接失败：{exc}"}
+
+
+@app.get("/api/system/status")
+def get_system_status() -> dict[str, Any]:
+    def dir_stats(d: Path) -> tuple[int, float]:
+        if not d.exists():
+            return 0, 0.0
+        files = [f for f in d.iterdir() if f.is_file()]
+        total_mb = round(sum(f.stat().st_size for f in files) / (1024 * 1024), 2)
+        return len(files), total_mb
+
+    up_cnt, up_mb = dir_stats(UPLOADS_DIR)
+    ex_cnt, ex_mb = dir_stats(EXPORTS_DIR)
+    bgm_cnt, bgm_mb = dir_stats(BGM_DIR)
+    db_mb = round(DB_PATH.stat().st_size / (1024 * 1024), 2) if DB_PATH.exists() else 0.0
+    return {
+        "ffmpeg_bin": get_ffmpeg_bin(),
+        "db_size_mb": db_mb,
+        "uploads_count": up_cnt,
+        "uploads_mb": up_mb,
+        "exports_count": ex_cnt,
+        "exports_mb": ex_mb,
+        "bgm_count": bgm_cnt,
+        "bgm_mb": bgm_mb,
+    }
+
+
+@app.post("/api/system/cleanup-exports")
+def cleanup_exports() -> dict[str, int]:
+    conn = get_conn()
+    try:
+        failed_del = conn.execute("DELETE FROM edit_jobs WHERE status = 'failed'").rowcount
+        active_paths = {
+            Path(r["output_path"]).name
+            for r in conn.execute("SELECT output_path FROM edit_jobs WHERE output_path != ''").fetchall()
+        }
+        conn.commit()
+    finally:
+        conn.close()
+
+    orphan_files = 0
+    if EXPORTS_DIR.exists():
+        for f in EXPORTS_DIR.iterdir():
+            if f.is_file() and f.name not in active_paths:
+                f.unlink(missing_ok=True)
+                orphan_files += 1
+    return {"failed_jobs_deleted": failed_del, "orphan_files_deleted": orphan_files}
+
+
 @app.get("/api/system/paths")
 def get_system_paths() -> dict[str, str]:
     return {
@@ -1217,13 +1448,15 @@ def get_system_paths() -> dict[str, str]:
 
 @app.get("/api/radar/hot")
 async def get_hot_trends(platform: Optional[str] = None) -> dict[str, Any]:
+    purge_dirty_xhs_trends()
     conn = get_conn()
     try:
-        count = conn.execute("SELECT COUNT(*) AS c FROM hot_trends WHERE keyword = ''").fetchone()["c"]
+        dy_cnt = conn.execute("SELECT COUNT(*) AS c FROM hot_trends WHERE platform = 'douyin' AND keyword = ''").fetchone()["c"]
+        xhs_cnt = conn.execute("SELECT COUNT(*) AS c FROM hot_trends WHERE platform = 'xiaohongshu' AND keyword = ''").fetchone()["c"]
     finally:
         conn.close()
 
-    if count == 0:
+    if dy_cnt == 0 or xhs_cnt == 0:
         await sync_hot_billboards()
 
     conn = get_conn()
@@ -1332,6 +1565,29 @@ def delete_watch_keyword(kw_id: str) -> dict[str, bool]:
         return {"deleted": True}
     finally:
         conn.close()
+
+
+@app.post("/api/radar/watchlist/refresh-all")
+async def refresh_all_watchlist_keywords() -> dict[str, Any]:
+    conn = get_conn()
+    try:
+        rows = conn.execute("SELECT keyword, platform FROM watch_keywords WHERE auto_enabled = 1").fetchall()
+    finally:
+        conn.close()
+
+    total_found = 0
+    all_items: list[dict[str, Any]] = []
+    for r in rows:
+        found = await search_keyword_hot_videos(r["keyword"], r["platform"], min_heat=65, limit=6)
+        total_found += len(found)
+        all_items.extend(found)
+
+    all_items.sort(key=lambda x: (x["heat_score"], x["hot_value"]), reverse=True)
+    return {
+        "keywords_refreshed": len(rows),
+        "total_items": total_found,
+        "items": all_items[:20],
+    }
 
 
 @app.get("/api/radar/config")

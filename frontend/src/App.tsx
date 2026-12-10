@@ -23,6 +23,8 @@ import {
   X,
   Sun,
   Moon,
+  Pencil,
+  RotateCcw,
 } from "lucide-react";
 import { api } from "./api";
 import type {
@@ -88,6 +90,12 @@ export default function App() {
   const [studioRecipe, setStudioRecipe] = useState<RecipeItem | null>(null);
   const [studioTrend, setStudioTrend] = useState<HotTrendItem | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoItem | null>(null);
+  const [editingVideo, setEditingVideo] = useState<VideoItem | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editAuthor, setEditAuthor] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editTags, setEditTags] = useState("");
+  const [restoringSamples, setRestoringSamples] = useState(false);
   const [backendError, setBackendError] = useState("");
 
   async function refreshAll() {
@@ -150,6 +158,41 @@ export default function App() {
 
   async function handleDeleteVideo(videoId: string) {
     await api.deleteVideo(videoId);
+    refreshAll();
+  }
+
+  async function handleRestoreSamples() {
+    setRestoringSamples(true);
+    try {
+      await api.restoreSamples();
+      await refreshAll();
+    } finally {
+      setRestoringSamples(false);
+    }
+  }
+
+  function openEditVideo(v: VideoItem) {
+    setEditingVideo(v);
+    setEditTitle(v.title);
+    setEditAuthor(v.author);
+    setEditCategory(v.category);
+    setEditTags(v.tags.join(", "));
+  }
+
+  async function saveEditVideo(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingVideo) return;
+    await api.updateVideo(editingVideo.id, {
+      title: editTitle.trim(),
+      author: editAuthor.trim(),
+      category: editCategory.trim(),
+      tags: editTags
+        .replace("，", ",")
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean),
+    });
+    setEditingVideo(null);
     refreshAll();
   }
 
@@ -403,10 +446,36 @@ export default function App() {
                   <option value="likes">按点赞量排序</option>
                   <option value="created_at">按入库时间排序</option>
                 </select>
+                <button
+                  type="button"
+                  disabled={restoringSamples}
+                  onClick={handleRestoreSamples}
+                  className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300 hover:border-indigo-500/60"
+                >
+                  <RotateCcw className={`h-3.5 w-3.5 ${restoringSamples ? "animate-spin" : ""}`} />
+                  恢复示例素材
+                </button>
               </div>
             </div>
 
-            {/* Video cards grid */}
+            {videos.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/50 px-6 py-16 text-center">
+                <Film className="mx-auto mb-3 h-10 w-10 text-slate-600" />
+                <div className="text-sm font-semibold text-white">当前素材库为空</div>
+                <p className="mt-1 text-xs text-slate-400">
+                  你可以上传本地视频、粘贴分享链接，或一键恢复内置双平台演示素材体验全流程。
+                </p>
+                <button
+                  type="button"
+                  disabled={restoringSamples}
+                  onClick={handleRestoreSamples}
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  一键恢复 4 条演示素材
+                </button>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
               {videos.map((v) => (
                 <div
@@ -507,13 +576,37 @@ export default function App() {
                           <Sparkles className="h-3.5 w-3.5" />
                           智能拆解
                         </button>
+                        {v.video_url ? (
+                          <button
+                            onClick={() => openStudio(v, null)}
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 py-2 text-xs font-medium text-emerald-300 transition hover:bg-emerald-600 hover:text-white"
+                          >
+                            <Scissors className="h-3.5 w-3.5" />
+                            自动剪辑
+                          </button>
+                        ) : (
+                          <label className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 py-2 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20">
+                            <Upload className="h-3.5 w-3.5" />
+                            关联视频
+                            <input
+                              type="file"
+                              accept="video/*"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const f = e.target.files?.[0];
+                                if (!f) return;
+                                await api.attachMedia(v.id, f);
+                                refreshAll();
+                              }}
+                            />
+                          </label>
+                        )}
                         <button
-                          onClick={() => openStudio(v, null)}
-                          disabled={!v.video_url}
-                          className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 py-2 text-xs font-medium text-emerald-300 transition hover:bg-emerald-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                          onClick={() => openEditVideo(v)}
+                          title="编辑素材信息"
+                          className="rounded-xl border border-slate-800 p-2 text-slate-400 transition hover:border-indigo-500/40 hover:text-indigo-300"
                         >
-                          <Scissors className="h-3.5 w-3.5" />
-                          自动剪辑
+                          <Pencil className="h-3.5 w-3.5" />
                         </button>
                         <button
                           onClick={() => handleDeleteVideo(v.id)}
@@ -528,6 +621,7 @@ export default function App() {
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
 
@@ -560,6 +654,7 @@ export default function App() {
               refreshAll();
             }}
             onSendToStudio={(video, analysis) => openStudio(video, analysis)}
+            onOpenSettings={() => setNav("settings")}
           />
         )}
 
@@ -581,6 +676,10 @@ export default function App() {
               setJobs((prev) => prev.filter((j) => j.id !== jobId));
               refreshAll();
             }}
+            onFailedJobsCleared={() => {
+              setJobs((prev) => prev.filter((j) => j.status !== "failed"));
+              refreshAll();
+            }}
           />
         )}
 
@@ -591,12 +690,17 @@ export default function App() {
               setRecipes((prev) => [r, ...prev]);
               refreshAll();
             }}
+            onRecipeUpdated={(updated) => {
+              setRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+              refreshAll();
+            }}
             onRecipeDeleted={(id) => {
               setRecipes((prev) => prev.filter((r) => r.id !== id));
               refreshAll();
             }}
             onUseRecipe={(r) => {
               setStudioRecipe(r);
+              setStudioTrend(null);
               setNav("studio");
             }}
           />
@@ -615,6 +719,80 @@ export default function App() {
             refreshAll();
           }}
         />
+      )}
+
+      {editingVideo && (
+        <div
+          onClick={() => setEditingVideo(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={saveEditVideo}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-white">编辑素材信息</h3>
+              <button
+                type="button"
+                onClick={() => setEditingVideo(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">视频标题</label>
+              <input
+                required
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">作者</label>
+                <input
+                  value={editAuthor}
+                  onChange={(e) => setEditAuthor(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">赛道分类</label>
+                <input
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">话题标签（逗号分隔）</label>
+              <input
+                value={editTags}
+                onChange={(e) => setEditTags(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingVideo(null)}
+                className="rounded-lg border border-slate-700 px-4 py-1.5 text-xs text-slate-300"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+              >
+                保存修改
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {previewVideo && (

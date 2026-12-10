@@ -138,6 +138,18 @@ class EditJobItem(BaseModel):
     created_at: str
 
 
+class VideoUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    author: Optional[str] = None
+    category: Optional[str] = None
+    tags: Optional[list[str]] = None
+    likes: Optional[int] = None
+    comments: Optional[int] = None
+    shares: Optional[int] = None
+    collects: Optional[int] = None
+    views: Optional[int] = None
+
+
 class RecipeCreateRequest(BaseModel):
     name: str
     platform: PlatformType
@@ -147,6 +159,9 @@ class RecipeCreateRequest(BaseModel):
     remove_silence: bool = True
     hook_seconds: float = 3.0
     max_duration: float = 20.0
+    transition: Literal["none", "fade", "fadewhite", "wipeleft"] = "fade"
+    bgm_preset: Literal["none", "upbeat_pop", "chill_lofi", "tech_pulse"] = "upbeat_pop"
+    overlay_style: OverlayStyleType = "douyin_neon"
     tags: list[str] = Field(default_factory=list)
 
 
@@ -160,6 +175,9 @@ class RecipeItem(BaseModel):
     remove_silence: bool
     hook_seconds: float
     max_duration: float
+    transition: str = "fade"
+    bgm_preset: str = "upbeat_pop"
+    overlay_style: OverlayStyleType = "douyin_neon"
     tags: list[str] = Field(default_factory=list)
     is_builtin: bool = False
     created_at: str

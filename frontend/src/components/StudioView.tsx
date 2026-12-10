@@ -47,6 +47,7 @@ interface StudioViewProps {
   onClearTrend?: () => void;
   onJobsCreated: (newJobs: EditJobItem[]) => void;
   onJobDeleted: (jobId: string) => void;
+  onFailedJobsCleared: () => void;
 }
 
 export function StudioView({
@@ -60,9 +61,10 @@ export function StudioView({
   onClearTrend,
   onJobsCreated,
   onJobDeleted,
+  onFailedJobsCleared,
 }: StudioViewProps) {
   const [mode, setMode] = useState<"multi" | "single">(
-    initialTrend ? "multi" : initialVideoId || initialAnalysis || initialRecipe ? "single" : "multi"
+    initialTrend ? "multi" : initialVideoId || initialAnalysis ? "single" : "multi"
   );
   const playableVideos = useMemo(() => videos.filter((v) => Boolean(v.video_url)), [videos]);
   const [videoId, setVideoId] = useState<string>(initialVideoId || playableVideos[0]?.id || "");
@@ -393,10 +395,12 @@ export function StudioView({
           jobs={jobs}
           activeJob={activeJob}
           initialTrend={initialTrend}
+          initialRecipe={initialRecipe}
           onClearTrend={onClearTrend}
           onSelectJob={setActiveJob}
           onJobCreated={(job) => onJobsCreated([job])}
           onJobDeleted={onJobDeleted}
+          onFailedJobsCleared={onFailedJobsCleared}
         />
       ) : (
         <>

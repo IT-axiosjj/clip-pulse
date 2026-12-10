@@ -73,9 +73,23 @@ export interface RecipeItem {
   remove_silence: boolean;
   hook_seconds: number;
   max_duration: number;
+  transition?: "none" | "fade" | "fadewhite" | "wipeleft";
+  bgm_preset?: "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse";
+  overlay_style?: OverlayStyleType;
   tags: string[];
   is_builtin: boolean;
   created_at: string;
+}
+
+export interface SystemStatus {
+  ffmpeg_bin: string;
+  db_size_mb: number;
+  uploads_count: number;
+  uploads_mb: number;
+  exports_count: number;
+  exports_mb: number;
+  bgm_count: number;
+  bgm_mb: number;
 }
 
 export interface EditClipSegment {

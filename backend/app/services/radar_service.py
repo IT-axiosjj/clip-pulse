@@ -213,7 +213,26 @@ async def fetch_xiaohongshu_hot_trends(limit: int = 16) -> list[dict[str, Any]]:
     return items
 
 
+def purge_dirty_xhs_trends() -> int:
+    """Remove any stale Xiaohongshu trend rows whose URL is not on xiaohongshu.com / xhslink.com."""
+    conn = get_conn()
+    try:
+        cur = conn.execute(
+            """
+            DELETE FROM hot_trends
+            WHERE platform = 'xiaohongshu'
+              AND lower(url) NOT LIKE '%xiaohongshu.com%'
+              AND lower(url) NOT LIKE '%xhslink.com%'
+            """
+        )
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
 async def sync_hot_billboards() -> dict[str, Any]:
+    purge_dirty_xhs_trends()
     dy_items = await fetch_douyin_hot_billboard(limit=24)
     xhs_items = await fetch_xiaohongshu_hot_trends(limit=16)
     all_items = [*dy_items, *xhs_items]
@@ -223,8 +242,8 @@ async def sync_hot_billboards() -> dict[str, Any]:
         # Refresh billboard snapshots (keep keyword-specific records intact)
         if dy_items:
             conn.execute("DELETE FROM hot_trends WHERE platform = 'douyin' AND keyword = ''")
-        if xhs_items:
-            conn.execute("DELETE FROM hot_trends WHERE platform = 'xiaohongshu' AND keyword = ''")
+        # Always clear stale XHS billboard before inserting fresh strict-domain items
+        conn.execute("DELETE FROM hot_trends WHERE platform = 'xiaohongshu' AND keyword = ''")
 
         for item in all_items:
             conn.execute(

@@ -638,6 +638,7 @@ def render_multi_clip_edit(
     aspect_ratio: str = "9:16",
     speed: float = 1.1,
     max_sec_per_clip: float = 4.0,
+    clip_max_durations: list[float] | None = None,
     remove_silence: bool = True,
     anti_jump_cut: bool = True,
     transition: str = "fade",
@@ -688,20 +689,27 @@ def render_multi_clip_edit(
         dur = float(meta["duration"] or 4.0)
         has_audio = bool(meta["has_audio"])
 
+        per_clip_limit = max_clip_dur
+        if clip_max_durations and idx < len(clip_max_durations):
+            try:
+                per_clip_limit = max(0.8, min(30.0, float(clip_max_durations[idx])))
+            except Exception:
+                per_clip_limit = max_clip_dur
+
         start_t = 0.0
-        end_t = min(dur, max_clip_dur)
+        end_t = min(dur, per_clip_limit)
 
         if remove_silence and has_audio and dur > 1.2:
             silences = detect_silences(p)
             for sil in silences:
                 if sil["start"] <= 0.35 and sil["end"] < dur - 0.5:
                     start_t = round(sil["end"], 2)
-                    end_t = round(min(dur, start_t + max_clip_dur), 2)
+                    end_t = round(min(dur, start_t + per_clip_limit), 2)
                     break
 
         if end_t - start_t < 0.4:
             start_t = 0.0
-            end_t = max(0.4, min(dur, max_clip_dur))
+            end_t = max(0.4, min(dur, per_clip_limit))
 
         zoom = 1.06 if (anti_jump_cut and len(valid_paths) > 1 and idx % 2 == 1) else 1.0
         aspect_vf = _aspect_filter(aspect_ratio, zoom=zoom)

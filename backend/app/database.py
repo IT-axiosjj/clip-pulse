@@ -81,6 +81,9 @@ def init_db() -> None:
                 remove_silence INTEGER NOT NULL DEFAULT 0,
                 hook_seconds REAL NOT NULL DEFAULT 3.0,
                 max_duration REAL NOT NULL DEFAULT 20.0,
+                transition TEXT NOT NULL DEFAULT 'fade',
+                bgm_preset TEXT NOT NULL DEFAULT 'upbeat_pop',
+                overlay_style TEXT NOT NULL DEFAULT 'douyin_neon',
                 tags_json TEXT NOT NULL DEFAULT '[]',
                 is_builtin INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
@@ -136,11 +139,23 @@ def init_db() -> None:
             """
         )
         conn.commit()
+        _migrate_recipes_columns(conn)
         _seed_builtin_recipes(conn)
         _seed_default_settings(conn)
         _seed_default_watch_keywords(conn)
     finally:
         conn.close()
+
+
+def _migrate_recipes_columns(conn: sqlite3.Connection) -> None:
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(recipes)").fetchall()}
+    if "transition" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN transition TEXT NOT NULL DEFAULT 'fade'")
+    if "bgm_preset" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN bgm_preset TEXT NOT NULL DEFAULT 'upbeat_pop'")
+    if "overlay_style" not in cols:
+        conn.execute("ALTER TABLE recipes ADD COLUMN overlay_style TEXT NOT NULL DEFAULT 'douyin_neon'")
+    conn.commit()
 
 
 def _seed_builtin_recipes(conn: sqlite3.Connection) -> None:

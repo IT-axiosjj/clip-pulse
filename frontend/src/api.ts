@@ -10,6 +10,7 @@ import type {
   RadarConfig,
   RecipeItem,
   SmartPlansResponse,
+  SystemStatus,
   VideoAnalysisResult,
   VideoItem,
   WatchKeywordItem,
@@ -78,6 +79,27 @@ export const api = {
   deleteVideo: (videoId: string) =>
     request<{ deleted: boolean }>(`/api/videos/${videoId}`, { method: "DELETE" }),
 
+  restoreSamples: () =>
+    request<{ restored: number }>("/api/videos/restore-samples", { method: "POST" }),
+
+  updateVideo: (
+    videoId: string,
+    payload: {
+      title?: string;
+      author?: string;
+      category?: string;
+      tags?: string[];
+      likes?: number;
+      collects?: number;
+      shares?: number;
+    }
+  ) =>
+    request<VideoItem>(`/api/videos/${videoId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   analyzeVideo: (videoId: string, useLlm = true, focus = "综合爆款拆解") =>
     request<VideoAnalysisResult>(`/api/videos/${videoId}/analyze`, {
       method: "POST",
@@ -99,10 +121,36 @@ export const api = {
     remove_silence: boolean;
     hook_seconds: number;
     max_duration: number;
+    transition?: "none" | "fade" | "fadewhite" | "wipeleft";
+    bgm_preset?: "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse";
+    overlay_style?: OverlayStyleType;
     tags: string[];
   }) =>
     request<RecipeItem>("/api/recipes", {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  updateRecipe: (
+    recipeId: string,
+    payload: {
+      name: string;
+      platform: PlatformType;
+      description: string;
+      aspect_ratio: AspectRatioType;
+      speed: number;
+      remove_silence: boolean;
+      hook_seconds: number;
+      max_duration: number;
+      transition?: "none" | "fade" | "fadewhite" | "wipeleft";
+      bgm_preset?: "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse";
+      overlay_style?: OverlayStyleType;
+      tags: string[];
+    }
+  ) =>
+    request<RecipeItem>(`/api/recipes/${recipeId}`, {
+      method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
@@ -160,6 +208,9 @@ export const api = {
   deleteEditJob: (jobId: string) =>
     request<{ deleted: boolean }>(`/api/edit/jobs/${jobId}`, { method: "DELETE" }),
 
+  clearFailedJobs: () =>
+    request<{ deleted: number }>("/api/edit/jobs/failed", { method: "DELETE" }),
+
   getAISettings: () => request<AISettings>("/api/settings/ai"),
 
   saveAISettings: (payload: AISettings) =>
@@ -168,6 +219,21 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+
+  testAISettings: (payload: AISettings) =>
+    request<{ ok: boolean; latency_ms: number; message: string }>("/api/settings/ai/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getSystemStatus: () => request<SystemStatus>("/api/system/status"),
+
+  cleanupExports: () =>
+    request<{ failed_jobs_deleted: number; orphan_files_deleted: number }>(
+      "/api/system/cleanup-exports",
+      { method: "POST" }
+    ),
 
   getRadarHot: () =>
     request<{
@@ -208,6 +274,12 @@ export const api = {
 
   deleteWatchKeyword: (kwId: string) =>
     request<{ deleted: boolean }>(`/api/radar/watchlist/${kwId}`, { method: "DELETE" }),
+
+  refreshAllWatchlist: () =>
+    request<{ keywords_refreshed: number; total_items: number; items: HotTrendItem[] }>(
+      "/api/radar/watchlist/refresh-all",
+      { method: "POST" }
+    ),
 
   updateRadarConfig: (cfg: RadarConfig) =>
     request<RadarConfig>("/api/radar/config", {

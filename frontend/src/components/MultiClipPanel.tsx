@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Upload,
   Scissors,
@@ -9,11 +9,15 @@ import {
   Download,
   FolderOpen,
   CheckCircle2,
+  AlertCircle,
   Film,
   Sparkles,
   Music,
   Flame,
   X,
+  Play,
+  Square,
+  Eye,
 } from "lucide-react";
 import { api } from "../api";
 import type {
@@ -22,16 +26,25 @@ import type {
   HotTrendItem,
   OverlayStyleType,
   PlatformType,
+  RecipeItem,
 } from "../types";
+
+interface ClipQueueItem {
+  file: File;
+  maxSec: number;
+  previewUrl: string;
+}
 
 interface MultiClipPanelProps {
   jobs: EditJobItem[];
   activeJob: EditJobItem | null;
   initialTrend?: HotTrendItem | null;
+  initialRecipe?: RecipeItem | null;
   onClearTrend?: () => void;
-  onSelectJob: (job: EditJobItem) => void;
+  onSelectJob: (job: EditJobItem | null) => void;
   onJobCreated: (job: EditJobItem) => void;
   onJobDeleted: (jobId: string) => void;
+  onFailedJobsCleared: () => void;
 }
 
 function formatSize(bytes: number): string {
@@ -43,12 +56,15 @@ export function MultiClipPanel({
   jobs,
   activeJob,
   initialTrend,
+  initialRecipe,
   onClearTrend,
   onSelectJob,
   onJobCreated,
   onJobDeleted,
+  onFailedJobsCleared,
 }: MultiClipPanelProps) {
-  const [files, setFiles] = useState<File[]>([]);
+  const [clips, setClips] = useState<ClipQueueItem[]>([]);
+  const [previewClip, setPreviewClip] = useState<ClipQueueItem | null>(null);
   const [title, setTitle] = useState("多片段爆款自动混剪");
   const [targetPlatform, setTargetPlatform] = useState<PlatformType>("douyin");
   const [aspectRatio, setAspectRatio] = useState<AspectRatioType>("9:16");
@@ -64,10 +80,23 @@ export function MultiClipPanel({
   const [headline, setHeadline] = useState("3秒看懂！高能混剪精华");
   const [caption, setCaption] = useState("点赞收藏 · 完整内容不错过");
   const [rendering, setRendering] = useState(false);
+  const [clearingFailed, setClearingFailed] = useState(false);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
 
-  // Auto-populate settings when user clicks "套用开剪" from RadarView
+  // BGM audition player
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingBgm, setPlayingBgm] = useState(false);
+
+  const failedCount = jobs.filter((j) => j.status === "failed").length;
+
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+    };
+  }, []);
+
+  // Auto-populate when coming from RadarView "套用开剪"
   useEffect(() => {
     if (!initialTrend) return;
     const isDy = initialTrend.platform === "douyin";
@@ -84,26 +113,82 @@ export function MultiClipPanel({
     setCaption(isDy ? "点赞收藏 · 跟着热点拍一条" : "先码住备用 · 评论区看同款");
   }, [initialTrend?.id]);
 
+  // Auto-populate when coming from RecipesView "套用到多片段混剪"
+  useEffect(() => {
+    if (!initialRecipe) return;
+    setTargetPlatform(initialRecipe.platform);
+    setAspectRatio(initialRecipe.aspect_ratio);
+    setSpeed(initialRecipe.speed);
+    setRemoveSilence(initialRecipe.remove_silence);
+    if (initialRecipe.transition) setTransition(initialRecipe.transition);
+    if (initialRecipe.bgm_preset) setBgmPreset(initialRecipe.bgm_preset);
+    if (initialRecipe.overlay_style) setOverlayStyle(initialRecipe.overlay_style);
+    setTitle(`配方混剪 - ${initialRecipe.name}`);
+  }, [initialRecipe?.id]);
+
   function addFiles(incoming: FileList | File[] | null) {
     if (!incoming) return;
     const arr = Array.from(incoming).filter(
       (f) => f.type.startsWith("video/") || /\.(mp4|mov|webm|mkv|avi)$/i.test(f.name)
     );
     if (arr.length === 0) return;
-    setFiles((prev) => [...prev, ...arr]);
+    const mapped: ClipQueueItem[] = arr.map((file) => ({
+      file,
+      maxSec: maxSecPerClip,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setClips((prev) => [...prev, ...mapped]);
     setError("");
   }
 
-  function moveFile(idx: number, dir: -1 | 1) {
+  function moveClip(idx: number, dir: -1 | 1) {
     const target = idx + dir;
-    if (target < 0 || target >= files.length) return;
-    const copy = [...files];
+    if (target < 0 || target >= clips.length) return;
+    const copy = [...clips];
     [copy[idx], copy[target]] = [copy[target], copy[idx]];
-    setFiles(copy);
+    setClips(copy);
   }
 
-  function removeFile(idx: number) {
-    setFiles((prev) => prev.filter((_, i) => i !== idx));
+  function removeClip(idx: number) {
+    setClips((prev) => {
+      const target = prev[idx];
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((_, i) => i !== idx);
+    });
+  }
+
+  function clearClips() {
+    clips.forEach((c) => URL.revokeObjectURL(c.previewUrl));
+    setClips([]);
+  }
+
+  function updateClipMaxSec(idx: number, val: number) {
+    setClips((prev) => prev.map((c, i) => (i === idx ? { ...c, maxSec: val } : c)));
+  }
+
+  function toggleBgmPreview() {
+    if (playingBgm) {
+      audioRef.current?.pause();
+      setPlayingBgm(false);
+      return;
+    }
+    let src = "";
+    if (bgmFile) {
+      src = URL.createObjectURL(bgmFile);
+    } else if (bgmPreset !== "none") {
+      src = `/api/edit/bgm/${bgmPreset}`;
+    } else {
+      return;
+    }
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+      audioRef.current.onended = () => setPlayingBgm(false);
+    }
+    audioRef.current.src = src;
+    audioRef.current
+      .play()
+      .then(() => setPlayingBgm(true))
+      .catch(() => setPlayingBgm(false));
   }
 
   function applyPreset(preset: "dy" | "xhs" | "wide") {
@@ -135,7 +220,7 @@ export function MultiClipPanel({
   }
 
   async function handleRender() {
-    if (files.length === 0) {
+    if (clips.length === 0) {
       setError("请先拖入或选择至少 1 个本地视频片段");
       return;
     }
@@ -143,8 +228,8 @@ export function MultiClipPanel({
     setError("");
     try {
       const fd = new FormData();
-      for (const f of files) {
-        fd.append("files", f);
+      for (const c of clips) {
+        fd.append("files", c.file);
       }
       if (bgmFile) {
         fd.append("bgm_file", bgmFile);
@@ -154,6 +239,7 @@ export function MultiClipPanel({
       fd.append("aspect_ratio", aspectRatio);
       fd.append("speed", String(speed));
       fd.append("max_sec_per_clip", String(maxSecPerClip));
+      fd.append("clip_durations", JSON.stringify(clips.map((c) => c.maxSec)));
       fd.append("remove_silence", String(removeSilence));
       fd.append("anti_jump_cut", String(antiJumpCut));
       fd.append("transition", transition);
@@ -170,6 +256,16 @@ export function MultiClipPanel({
       setError(err instanceof Error ? err.message : "多片段自动剪辑失败");
     } finally {
       setRendering(false);
+    }
+  }
+
+  async function handleClearFailed() {
+    setClearingFailed(true);
+    try {
+      await api.clearFailedJobs();
+      onFailedJobsCleared();
+    } finally {
+      setClearingFailed(false);
     }
   }
 
@@ -223,7 +319,7 @@ export function MultiClipPanel({
               拖入多个视频片段，或点击批量选择（MP4 / MOV / WebM）
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              自动统一画幅与帧率、切除开头静音、平滑转场拼接、自动配 BGM 并叠加爆款花字
+              支持单段预览与自定义截取秒数、平滑转场拼接、在线试听 BGM 与爆款花字烧录
             </p>
             <label className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500">
               <Upload className="h-3.5 w-3.5" />
@@ -238,16 +334,16 @@ export function MultiClipPanel({
             </label>
           </div>
 
-          {/* Uploaded clip queue */}
+          {/* Uploaded clip queue with per-clip duration & preview */}
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
             <div className="mb-3 flex items-center justify-between">
               <span className="text-sm font-semibold text-white">
-                待剪辑片段队列（{files.length} 段）
+                待剪辑片段队列（{clips.length} 段）
               </span>
-              {files.length > 0 && (
+              {clips.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setFiles([])}
+                  onClick={clearClips}
                   className="text-xs text-slate-500 hover:text-rose-400"
                 >
                   清空队列
@@ -255,45 +351,67 @@ export function MultiClipPanel({
               )}
             </div>
 
-            {files.length === 0 ? (
+            {clips.length === 0 ? (
               <div className="rounded-xl bg-slate-950/60 py-7 text-center text-xs text-slate-500">
                 尚未添加片段。上传 2~6 个实拍或素材片段即可体验一键自动混剪。
               </div>
             ) : (
               <div className="space-y-2">
-                {files.map((f, idx) => (
+                {clips.map((c, idx) => (
                   <div
-                    key={`${f.name}-${idx}`}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2"
+                    key={`${c.file.name}-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2"
                   >
-                    <div className="flex min-w-0 items-center gap-2.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-500/20 text-xs font-bold text-indigo-300">
                         {idx + 1}
                       </span>
                       <Film className="h-4 w-4 shrink-0 text-slate-500" />
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-medium text-white">{f.name}</div>
-                        <div className="text-[11px] text-slate-500">{formatSize(f.size)}</div>
+                        <div className="truncate text-xs font-medium text-white">{c.file.name}</div>
+                        <div className="text-[11px] text-slate-500">{formatSize(c.file.size)}</div>
                       </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                        <span>截取</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="30"
+                          step="0.5"
+                          value={c.maxSec}
+                          onChange={(e) => updateClipMaxSec(idx, Number(e.target.value) || 3)}
+                          className="w-14 rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-center text-xs text-cyan-300"
+                        />
+                        <span>秒</span>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => moveFile(idx, -1)}
+                        onClick={() => setPreviewClip(c)}
+                        title="预览该片段"
+                        className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveClip(idx, -1)}
                         className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                       >
                         <ArrowUp className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => moveFile(idx, 1)}
+                        onClick={() => moveClip(idx, 1)}
                         className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
                       >
                         <ArrowDown className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => removeFile(idx)}
+                        onClick={() => removeClip(idx)}
                         className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -348,7 +466,7 @@ export function MultiClipPanel({
               </div>
               <div>
                 <label className="mb-1 block text-xs text-slate-400">
-                  每段保留上限：<strong className="text-cyan-300">{maxSecPerClip}s</strong>
+                  新片段默认上限：<strong className="text-cyan-300">{maxSecPerClip}s</strong>
                 </label>
                 <input
                   type="range"
@@ -356,7 +474,11 @@ export function MultiClipPanel({
                   max="10"
                   step="0.5"
                   value={maxSecPerClip}
-                  onChange={(e) => setMaxSecPerClip(Number(e.target.value))}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setMaxSecPerClip(v);
+                    setClips((prev) => prev.map((c) => ({ ...c, maxSec: v })));
+                  }}
                   className="mt-2 w-full accent-indigo-500"
                 />
               </div>
@@ -376,7 +498,7 @@ export function MultiClipPanel({
               </div>
             </div>
 
-            {/* Transition & BGM Controls */}
+            {/* Transition & BGM Controls with Audition Button */}
             <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:grid-cols-3">
               <div>
                 <label className="mb-1 block text-[11px] text-slate-400">片段转场效果</label>
@@ -392,12 +514,33 @@ export function MultiClipPanel({
                 </select>
               </div>
               <div>
-                <label className="mb-1 flex items-center gap-1 text-[11px] text-slate-400">
-                  <Music className="h-3 w-3 text-cyan-400" /> BGM 背景音乐
+                <label className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
+                  <span className="flex items-center gap-1">
+                    <Music className="h-3 w-3 text-cyan-400" /> BGM 背景音乐
+                  </span>
+                  {(bgmPreset !== "none" || bgmFile) && (
+                    <button
+                      type="button"
+                      onClick={toggleBgmPreview}
+                      className="flex items-center gap-1 text-[11px] font-medium text-cyan-300 hover:underline"
+                    >
+                      {playingBgm ? (
+                        <>
+                          <Square className="h-2.5 w-2.5 fill-current" /> 停止
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-2.5 w-2.5 fill-current" /> 试听
+                        </>
+                      )}
+                    </button>
+                  )}
                 </label>
                 <select
                   value={bgmPreset}
                   onChange={(e) => {
+                    audioRef.current?.pause();
+                    setPlayingBgm(false);
                     setBgmPreset(e.target.value as "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse");
                     setBgmFile(null);
                   }}
@@ -428,13 +571,21 @@ export function MultiClipPanel({
                     type="file"
                     accept="audio/*,.mp3,.wav,.m4a"
                     className="hidden"
-                    onChange={(e) => setBgmFile(e.target.files?.[0] || null)}
+                    onChange={(e) => {
+                      audioRef.current?.pause();
+                      setPlayingBgm(false);
+                      setBgmFile(e.target.files?.[0] || null);
+                    }}
                   />
                 </label>
                 {bgmFile && (
                   <button
                     type="button"
-                    onClick={() => setBgmFile(null)}
+                    onClick={() => {
+                      audioRef.current?.pause();
+                      setPlayingBgm(false);
+                      setBgmFile(null);
+                    }}
                     className="text-[11px] text-slate-500 hover:text-rose-400"
                   >
                     清除自定义音频
@@ -497,19 +648,19 @@ export function MultiClipPanel({
 
             <button
               type="button"
-              disabled={rendering || files.length === 0}
+              disabled={rendering || clips.length === 0}
               onClick={handleRender}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-50"
             >
               {rendering ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  正在自动混剪 {files.length} 个片段（含转场与 BGM 混音）...
+                  正在自动混剪 {clips.length} 个片段（含转场与 BGM 混音）...
                 </>
               ) : (
                 <>
                   <Scissors className="h-4 w-4" />
-                  一键自动混剪成片（{aspectRatio} · {files.length} 段）
+                  一键自动混剪成片（{aspectRatio} · {clips.length} 段）
                 </>
               )}
             </button>
@@ -522,6 +673,16 @@ export function MultiClipPanel({
             <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
               <span className="text-sm font-semibold text-white">成片预览（{jobs.length}）</span>
               <div className="flex items-center gap-1.5">
+                {failedCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={clearingFailed}
+                    onClick={handleClearFailed}
+                    className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+                  >
+                    清理失败 ({failedCount})
+                  </button>
+                )}
                 {window.clipPulseDesktop?.isDesktop && activeJob?.output_url && (
                   <button
                     type="button"
@@ -548,12 +709,23 @@ export function MultiClipPanel({
               </div>
             </div>
 
-            {activeJob?.output_url ? (
+            {activeJob?.status === "failed" ? (
+              <div className="border-b border-slate-800 bg-rose-500/10 p-5 text-xs text-rose-300">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <AlertCircle className="h-4 w-4" />
+                  该导出任务渲染失败：{activeJob.title}
+                </div>
+                <p className="mt-1.5 break-all text-slate-400">
+                  {activeJob.error_message || "历史失败任务，可点击右上角「清理失败」移除。"}
+                </p>
+              </div>
+            ) : activeJob?.output_url ? (
               <div className="border-b border-slate-800">
                 <video
                   key={activeJob.id}
                   src={activeJob.output_url}
                   controls
+                  playsInline
                   className="max-h-[340px] w-full bg-black object-contain"
                 />
                 <div className="flex items-center justify-between px-4 py-2.5 text-xs text-slate-400">
@@ -585,8 +757,19 @@ export function MultiClipPanel({
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="truncate font-medium text-slate-200">{job.title}</div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            job.status === "failed"
+                              ? "bg-rose-500/20 text-rose-300"
+                              : "bg-emerald-500/15 text-emerald-300"
+                          }`}
+                        >
+                          {job.status === "failed" ? "失败" : "完成"}
+                        </span>
+                        <span className="truncate font-medium text-slate-200">{job.title}</span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
                         {job.target_platform === "douyin" ? "抖音" : "小红书"} · {job.aspect_ratio} ·{" "}
                         {job.output_duration.toFixed(1)}s
                       </div>
@@ -609,6 +792,39 @@ export function MultiClipPanel({
           </div>
         </div>
       </div>
+
+      {/* Single uploaded clip preview modal */}
+      {previewClip && (
+        <div
+          onClick={() => setPreviewClip(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+              <span className="truncate text-sm font-semibold text-white">
+                片段预览：{previewClip.file.name}（截取前 {previewClip.maxSec}s）
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewClip(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <video
+              src={previewClip.previewUrl}
+              controls
+              autoPlay
+              playsInline
+              className="max-h-[65vh] w-full bg-black object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

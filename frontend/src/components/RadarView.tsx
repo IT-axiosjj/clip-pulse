@@ -55,6 +55,7 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
   const [loadingHot, setLoadingHot] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [batchRefreshing, setBatchRefreshing] = useState(false);
   const [importingId, setImportingId] = useState<string | null>(null);
   const [importedIds, setImportedIds] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
@@ -142,6 +143,28 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
     setConfig(updated);
   }
 
+  async function handleChangeInterval(minutes: number) {
+    const updated = await api.updateRadarConfig({
+      ...config,
+      interval_minutes: minutes,
+    });
+    setConfig(updated);
+  }
+
+  async function handleBatchRefreshWatchlist() {
+    setBatchRefreshing(true);
+    setError("");
+    try {
+      const res = await api.refreshAllWatchlist();
+      setSearchResults(res.items);
+      setLastSearchedKw(`全部监控词 (${res.keywords_refreshed} 个)`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "批量刷新监控词失败");
+    } finally {
+      setBatchRefreshing(false);
+    }
+  }
+
   async function handleImport(item: HotTrendItem, goAnalyze = false) {
     setImportingId(item.id);
     try {
@@ -173,7 +196,7 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
             <Radar className="h-4 w-4 text-cyan-400" />
             关键词实时抓取高热度视频（抖音 + 小红书）
           </div>
-          <div className="flex items-center gap-3 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
             <label className="flex cursor-pointer items-center gap-1.5">
               <input
                 type="checkbox"
@@ -181,8 +204,17 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
                 onChange={handleToggleAutoCapture}
                 className="accent-indigo-500"
               />
-              后台自动捕获热门（每 {config.interval_minutes} 分钟）
+              后台自动捕获
             </label>
+            <select
+              value={config.interval_minutes}
+              onChange={(e) => handleChangeInterval(Number(e.target.value))}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+            >
+              <option value={15}>每 15 分钟</option>
+              <option value={30}>每 30 分钟</option>
+              <option value={60}>每 60 分钟</option>
+            </select>
           </div>
         </div>
 
@@ -244,29 +276,42 @@ export function RadarView({ onImportedToLibrary, onUseTrendForEdit }: RadarViewP
         </form>
 
         {/* Watchlist chips */}
-        <div className="mt-3.5 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] text-slate-500">快捷监控词：</span>
-          {watchlist.map((w) => (
-            <div
-              key={w.id}
-              className="flex items-center gap-1 rounded-full border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs text-slate-300"
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-slate-500">快捷监控词：</span>
+            {watchlist.map((w) => (
+              <div
+                key={w.id}
+                className="flex items-center gap-1 rounded-full border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs text-slate-300"
+              >
+                <button
+                  type="button"
+                  onClick={() => runKeywordSearch(w.keyword, w.platform)}
+                  className="hover:text-indigo-300"
+                >
+                  #{w.keyword}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteWatchKeyword(w.id)}
+                  className="ml-0.5 text-slate-600 hover:text-rose-400"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+          </div>
+          {watchlist.length > 0 && (
+            <button
+              type="button"
+              disabled={batchRefreshing}
+              onClick={handleBatchRefreshWatchlist}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:border-cyan-500/50 disabled:opacity-50"
             >
-              <button
-                type="button"
-                onClick={() => runKeywordSearch(w.keyword, w.platform)}
-                className="hover:text-indigo-300"
-              >
-                #{w.keyword}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDeleteWatchKeyword(w.id)}
-                className="ml-0.5 text-slate-600 hover:text-rose-400"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          ))}
+              <RefreshCw className={`h-3 w-3 ${batchRefreshing ? "animate-spin" : ""}`} />
+              {batchRefreshing ? "正在批量抓取..." : "一键抓取全部监控词"}
+            </button>
+          )}
         </div>
 
         {error && (

@@ -12,6 +12,8 @@ import {
   VolumeX,
   Play,
   Pause,
+  Download,
+  Settings,
 } from "lucide-react";
 import { api } from "../api";
 import type { VideoAnalysisResult, VideoItem } from "../types";
@@ -22,6 +24,7 @@ interface AnalyzerViewProps {
   onSelectVideo: (id: string) => void;
   onVideoUpdated: (video: VideoItem) => void;
   onSendToStudio: (video: VideoItem, analysis: VideoAnalysisResult | null) => void;
+  onOpenSettings?: () => void;
 }
 
 export function AnalyzerView({
@@ -30,6 +33,7 @@ export function AnalyzerView({
   onSelectVideo,
   onVideoUpdated,
   onSendToStudio,
+  onOpenSettings,
 }: AnalyzerViewProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const currentVideo = videos.find((v) => v.id === selectedVideoId) || videos[0] || null;
@@ -37,10 +41,15 @@ export function AnalyzerView({
   const [loading, setLoading] = useState(false);
   const [focus, setFocus] = useState("综合爆款拆解");
   const [copied, setCopied] = useState(false);
+  const [editableScript, setEditableScript] = useState("");
   const [attaching, setAttaching] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [playTime, setPlayTime] = useState(0);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    setEditableScript(analysis?.rewrite_script || "");
+  }, [analysis?.rewrite_script]);
 
   useEffect(() => {
     if (!currentVideo) return;
@@ -94,10 +103,45 @@ export function AnalyzerView({
   }
 
   function copyScript() {
-    if (!analysis?.rewrite_script) return;
-    navigator.clipboard.writeText(analysis.rewrite_script);
+    if (!editableScript) return;
+    navigator.clipboard.writeText(editableScript);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
+  }
+
+  function exportMarkdownReport() {
+    if (!analysis || !currentVideo) return;
+    const md = [
+      `# ${currentVideo.title} — 爆款视频拆解报告`,
+      "",
+      `- 平台：${currentVideo.platform === "douyin" ? "抖音" : "小红书"}`,
+      `- 作者：@${currentVideo.author}`,
+      `- 评分：爆款 ${analysis.viral_score} / 钩子 ${analysis.hook_score} / 节奏 ${analysis.pacing_score} / 完播 ${analysis.retention_score}`,
+      "",
+      "## 核心爆款逻辑",
+      analysis.summary,
+      "",
+      "## 平台适配建议",
+      analysis.platform_fit_note,
+      "",
+      "## 分镜结构时间轴",
+      ...analysis.segments.map(
+        (s) => `- **${s.stage} ${s.label}** (${s.start.toFixed(1)}s - ${s.end.toFixed(1)}s)：${s.visual_note}`
+      ),
+      "",
+      "## 二创口播脚本",
+      editableScript,
+      "",
+      "## 剪辑优化建议",
+      ...analysis.editing_suggestions.map((tip, i) => `${i + 1}. ${tip}`),
+    ].join("\n");
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${currentVideo.title.slice(0, 20)}-拆解报告.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   if (!currentVideo) {
@@ -286,11 +330,31 @@ export function AnalyzerView({
 
               {/* Summary & FFmpeg signals */}
               <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-semibold text-white">核心爆款逻辑总结</h4>
-                  <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs text-indigo-300">
-                    {analysis.mode === "llm" ? "LLM 深度分析" : "FFmpeg 信号 + 本地启发式引擎"}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 text-xs text-indigo-300">
+                      {analysis.mode === "llm" ? "LLM 深度分析" : "FFmpeg 信号 + 本地启发式引擎"}
+                    </span>
+                    {analysis.mode !== "llm" && onOpenSettings && (
+                      <button
+                        type="button"
+                        onClick={onOpenSettings}
+                        className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-300 hover:border-indigo-500"
+                      >
+                        <Settings className="h-3 w-3" />
+                        配置大模型
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={exportMarkdownReport}
+                      className="flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/25"
+                    >
+                      <Download className="h-3 w-3" />
+                      导出报告
+                    </button>
+                  </div>
                 </div>
                 <p className="text-sm leading-relaxed text-slate-300">{analysis.summary}</p>
                 <p className="mt-2 rounded-xl bg-slate-950/70 px-3.5 py-2.5 text-xs text-slate-400">
@@ -364,9 +428,12 @@ export function AnalyzerView({
                       {copied ? "已复制" : "复制脚本"}
                     </button>
                   </div>
-                  <pre className="whitespace-pre-wrap rounded-xl bg-slate-950 p-3.5 font-sans text-xs leading-relaxed text-slate-300">
-                    {analysis.rewrite_script}
-                  </pre>
+                  <textarea
+                    rows={7}
+                    value={editableScript}
+                    onChange={(e) => setEditableScript(e.target.value)}
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3.5 font-sans text-xs leading-relaxed text-slate-300 focus:border-indigo-500 focus:outline-none"
+                  />
                 </div>
 
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
