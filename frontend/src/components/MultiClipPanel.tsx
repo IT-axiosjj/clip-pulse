@@ -17,17 +17,20 @@ import {
   X,
   Play,
   Square,
-  Eye,
+  Type,
+  Shuffle,
+  Sliders,
 } from "lucide-react";
 import { api } from "../api";
 import type {
-  AIDirectorPlan,
   AspectRatioType,
+  BgmPresetType,
   EditJobItem,
   HotTrendItem,
   OverlayStyleType,
   PlatformType,
   RecipeItem,
+  TransitionType,
 } from "../types";
 
 interface ClipQueueItem {
@@ -48,6 +51,91 @@ interface MultiClipPanelProps {
   onFailedJobsCleared: () => void;
 }
 
+type ResourceTab = "clips" | "transitions" | "titles" | "music";
+
+const TRANSITION_CATALOG: Array<{
+  id: TransitionType;
+  name: string;
+  tag: string;
+  gradient: string;
+}> = [
+  { id: "fade", name: "柔和叠化", tag: "通用高级", gradient: "from-indigo-500 to-cyan-500" },
+  { id: "fadewhite", name: "闪白卡点", tag: "抖音爆款", gradient: "from-amber-400 to-white" },
+  { id: "fadeblack", name: "闪黑电影", tag: "大片转场", gradient: "from-slate-800 to-slate-500" },
+  { id: "wipeleft", name: "左滑切镜", tag: "干货对比", gradient: "from-cyan-500 to-blue-600" },
+  { id: "slideup", name: "上滑推入", tag: "竖屏流畅", gradient: "from-emerald-400 to-teal-600" },
+  { id: "circleopen", name: "圆形聚焦", tag: "吸睛开场", gradient: "from-fuchsia-500 to-pink-500" },
+  { id: "dissolve", name: "颗粒溶解", tag: "复古氛围", gradient: "from-violet-500 to-indigo-600" },
+  { id: "zoomin", name: "变焦推进", tag: "强冲击感", gradient: "from-rose-500 to-orange-500" },
+  { id: "none", name: "无转场硬切", tag: "极速快切", gradient: "from-slate-600 to-slate-700" },
+];
+
+const OVERLAY_CATALOG: Array<{
+  id: OverlayStyleType;
+  name: string;
+  desc: string;
+  previewClass: string;
+}> = [
+  {
+    id: "douyin_neon",
+    name: "抖音霓虹",
+    desc: "青蓝描边 + 亮黄大字",
+    previewClass: "border-2 border-cyan-400 bg-slate-950/90 text-yellow-200",
+  },
+  {
+    id: "xhs_editorial",
+    name: "小红书杂志",
+    desc: "暖白圆角 + 玫红质感",
+    previewClass: "border border-rose-400 bg-amber-50 text-slate-900",
+  },
+  {
+    id: "variety_pop",
+    name: "综艺爆款",
+    desc: "明黄底色 + 粗红描边",
+    previewClass: "border-2 border-rose-600 bg-yellow-400 text-slate-950 font-black",
+  },
+  {
+    id: "cyber_glitch",
+    name: "赛博紫电",
+    desc: "深紫玻璃 + 霓虹青字",
+    previewClass: "border-2 border-purple-400 bg-purple-950/90 text-cyan-300",
+  },
+  {
+    id: "minimal_gold",
+    name: "极简黑金",
+    desc: "暗黑磨砂 + 鎏金细边",
+    previewClass: "border border-amber-400 bg-neutral-950/90 text-white",
+  },
+  {
+    id: "cinema_sub",
+    name: "电影感底条",
+    desc: "通栏半透 + 极简白字",
+    previewClass: "bg-black/75 text-white border-y border-white/20 rounded-none",
+  },
+  {
+    id: "none",
+    name: "纯净无花字",
+    desc: "保留原始画面不叠字",
+    previewClass: "border border-dashed border-slate-600 bg-transparent text-slate-400",
+  },
+];
+
+const BGM_CATALOG: Array<{
+  id: BgmPresetType;
+  name: string;
+  bpm: string;
+  mood: string;
+  accent: string;
+}> = [
+  { id: "upbeat_pop", name: "轻快卡点 Pop", bpm: "122 BPM", mood: "抖音种草 / 快切", accent: "text-cyan-400" },
+  { id: "chill_lofi", name: "舒缓 Lo-Fi", bpm: "85 BPM", mood: "小红书 / Vlog", accent: "text-rose-400" },
+  { id: "tech_pulse", name: "科技脉冲节拍", bpm: "128 BPM", mood: "数码 / AI 干货", accent: "text-indigo-400" },
+  { id: "cinematic_epic", name: "史诗电影氛围", bpm: "92 BPM", mood: "风景 / 情绪大片", accent: "text-amber-400" },
+  { id: "funky_groove", name: "律动 Funk", bpm: "116 BPM", mood: "探店 / 穿搭变装", accent: "text-fuchsia-400" },
+  { id: "warm_acoustic", name: "温暖治愈原声", bpm: "96 BPM", mood: "美食 / 居家日常", accent: "text-emerald-400" },
+  { id: "none", name: "不加背景音乐", bpm: "原声", mood: "仅保留视频原音", accent: "text-slate-400" },
+];
+
 function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / 1024).toFixed(0)} KB`;
@@ -64,8 +152,11 @@ export function MultiClipPanel({
   onJobDeleted,
   onFailedJobsCleared,
 }: MultiClipPanelProps) {
+  const [resourceTab, setResourceTab] = useState<ResourceTab>("clips");
+  const [stageMode, setStageMode] = useState<"live" | "output">("live");
+  const [selectedClipIdx, setSelectedClipIdx] = useState<number>(0);
+
   const [clips, setClips] = useState<ClipQueueItem[]>([]);
-  const [previewClip, setPreviewClip] = useState<ClipQueueItem | null>(null);
   const [title, setTitle] = useState("多片段爆款自动混剪");
   const [targetPlatform, setTargetPlatform] = useState<PlatformType>("douyin");
   const [aspectRatio, setAspectRatio] = useState<AspectRatioType>("9:16");
@@ -73,28 +164,25 @@ export function MultiClipPanel({
   const [maxSecPerClip, setMaxSecPerClip] = useState(4.0);
   const [removeSilence, setRemoveSilence] = useState(true);
   const [antiJumpCut, setAntiJumpCut] = useState(true);
-  const [transition, setTransition] = useState<"none" | "fade" | "fadewhite" | "wipeleft">("fade");
-  const [bgmPreset, setBgmPreset] = useState<"none" | "upbeat_pop" | "chill_lofi" | "tech_pulse">("upbeat_pop");
+  const [transition, setTransition] = useState<TransitionType>("fade");
+  const [bgmPreset, setBgmPreset] = useState<BgmPresetType>("upbeat_pop");
   const [bgmFile, setBgmFile] = useState<File | null>(null);
   const [bgmMode, setBgmMode] = useState<"duck" | "music_only">("duck");
   const [overlayStyle, setOverlayStyle] = useState<OverlayStyleType>("douyin_neon");
   const [headline, setHeadline] = useState("3秒看懂！高能混剪精华");
   const [caption, setCaption] = useState("点赞收藏 · 完整内容不错过");
+
+  const [transitionAnimKey, setTransitionAnimKey] = useState(0);
+  const [playingBgmId, setPlayingBgmId] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
   const [rendering, setRendering] = useState(false);
-  const [aiDirecting, setAiDirecting] = useState(false);
-  const [aiPrompt, setAiPrompt] = useState(
-    "帮我剪成一条 15 秒抖音强节奏种草视频，自动挑最精彩高光段，配吸睛标题和轻快音乐"
-  );
-  const [directorPlan, setDirectorPlan] = useState<AIDirectorPlan | null>(null);
   const [clearingFailed, setClearingFailed] = useState(false);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
 
-  // BGM audition player
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [playingBgm, setPlayingBgm] = useState(false);
-
   const failedCount = jobs.filter((j) => j.status === "failed").length;
+  const activeClip = clips[selectedClipIdx] || clips[0] || null;
 
   useEffect(() => {
     return () => {
@@ -102,7 +190,6 @@ export function MultiClipPanel({
     };
   }, []);
 
-  // Auto-populate when coming from RadarView "套用开剪"
   useEffect(() => {
     if (!initialTrend) return;
     const isDy = initialTrend.platform === "douyin";
@@ -119,7 +206,6 @@ export function MultiClipPanel({
     setCaption(isDy ? "点赞收藏 · 跟着热点拍一条" : "先码住备用 · 评论区看同款");
   }, [initialTrend?.id]);
 
-  // Auto-populate when coming from RecipesView "套用到多片段混剪"
   useEffect(() => {
     if (!initialRecipe) return;
     setTargetPlatform(initialRecipe.platform);
@@ -144,6 +230,7 @@ export function MultiClipPanel({
       previewUrl: URL.createObjectURL(file),
     }));
     setClips((prev) => [...prev, ...mapped]);
+    setStageMode("live");
     setError("");
   }
 
@@ -153,6 +240,7 @@ export function MultiClipPanel({
     const copy = [...clips];
     [copy[idx], copy[target]] = [copy[target], copy[idx]];
     setClips(copy);
+    setSelectedClipIdx(target);
   }
 
   function removeClip(idx: number) {
@@ -161,85 +249,56 @@ export function MultiClipPanel({
       if (target) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((_, i) => i !== idx);
     });
-  }
-
-  function clearClips() {
-    clips.forEach((c) => URL.revokeObjectURL(c.previewUrl));
-    setClips([]);
+    setSelectedClipIdx(0);
   }
 
   function updateClipMaxSec(idx: number, val: number) {
     setClips((prev) => prev.map((c, i) => (i === idx ? { ...c, maxSec: val } : c)));
   }
 
-  function toggleBgmPreview() {
-    if (playingBgm) {
+  function selectTransition(t: TransitionType) {
+    setTransition(t);
+    setStageMode("live");
+    setTransitionAnimKey((k) => k + 1);
+  }
+
+  function toggleBgmPlay(id: BgmPresetType | "custom") {
+    if (playingBgmId === id) {
       audioRef.current?.pause();
-      setPlayingBgm(false);
+      setPlayingBgmId(null);
       return;
     }
     let src = "";
-    if (bgmFile) {
+    if (id === "custom" && bgmFile) {
       src = URL.createObjectURL(bgmFile);
-    } else if (bgmPreset !== "none") {
-      src = `/api/edit/bgm/${bgmPreset}`;
+    } else if (id !== "none" && id !== "custom") {
+      src = `/api/edit/bgm/${id}`;
     } else {
       return;
     }
     if (!audioRef.current) {
       audioRef.current = new Audio();
-      audioRef.current.onended = () => setPlayingBgm(false);
+      audioRef.current.onended = () => setPlayingBgmId(null);
     }
     audioRef.current.src = src;
     audioRef.current
       .play()
-      .then(() => setPlayingBgm(true))
-      .catch(() => setPlayingBgm(false));
-  }
-
-  function applyPreset(preset: "dy" | "xhs" | "wide") {
-    if (preset === "dy") {
-      setTargetPlatform("douyin");
-      setAspectRatio("9:16");
-      setSpeed(1.15);
-      setMaxSecPerClip(3.5);
-      setTransition("fadewhite");
-      setBgmPreset("upbeat_pop");
-      setOverlayStyle("douyin_neon");
-    } else if (preset === "xhs") {
-      setTargetPlatform("xiaohongshu");
-      setAspectRatio("3:4");
-      setSpeed(1.05);
-      setMaxSecPerClip(4.5);
-      setTransition("fade");
-      setBgmPreset("chill_lofi");
-      setOverlayStyle("xhs_editorial");
-    } else {
-      setTargetPlatform("douyin");
-      setAspectRatio("16:9");
-      setSpeed(1.05);
-      setMaxSecPerClip(5.0);
-      setTransition("wipeleft");
-      setBgmPreset("tech_pulse");
-      setOverlayStyle("minimal_gold");
-    }
+      .then(() => setPlayingBgmId(id))
+      .catch(() => setPlayingBgmId(null));
   }
 
   async function handleRender() {
     if (clips.length === 0) {
-      setError("请先拖入或选择至少 1 个本地视频片段");
+      setError("请先在左侧「素材」栏拖入至少 1 个视频片段");
+      setResourceTab("clips");
       return;
     }
     setRendering(true);
     setError("");
     try {
       const fd = new FormData();
-      for (const c of clips) {
-        fd.append("files", c.file);
-      }
-      if (bgmFile) {
-        fd.append("bgm_file", bgmFile);
-      }
+      for (const c of clips) fd.append("files", c.file);
+      if (bgmFile) fd.append("bgm_file", bgmFile);
       fd.append("title", title);
       fd.append("target_platform", targetPlatform);
       fd.append("aspect_ratio", aspectRatio);
@@ -258,6 +317,7 @@ export function MultiClipPanel({
       const job = await api.runMultiClipEdit(fd);
       onJobCreated(job);
       onSelectJob(job);
+      setStageMode("output");
     } catch (err) {
       setError(err instanceof Error ? err.message : "多片段自动剪辑失败");
     } finally {
@@ -275,501 +335,629 @@ export function MultiClipPanel({
     }
   }
 
-  async function handleAIDirectorRun() {
-    if (clips.length === 0) {
-      setError("请先在上方拖入或选择至少 1 个本地视频片段，再让 AI 导演自动剪辑");
-      return;
-    }
-    setAiDirecting(true);
-    setError("");
-    try {
-      const fd = new FormData();
-      for (const c of clips) {
-        fd.append("files", c.file);
-      }
-      if (bgmFile) {
-        fd.append("bgm_file", bgmFile);
-      }
-      fd.append("prompt", aiPrompt.trim() || "帮我自动挑高光剪成爆款短视频");
-      const res = await api.runAIDirectorEdit(fd);
-      setDirectorPlan(res.plan);
-      onJobCreated(res.job);
-      onSelectJob(res.job);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "AI 导演自动剪辑失败");
-    } finally {
-      setAiDirecting(false);
-    }
-  }
+  const stageAspectClass =
+    aspectRatio === "9:16"
+      ? "aspect-[9/16] h-[470px]"
+      : aspectRatio === "3:4"
+      ? "aspect-[3/4] h-[470px]"
+      : aspectRatio === "16:9"
+      ? "aspect-video w-full max-w-[540px]"
+      : "aspect-[9/16] h-[470px]";
+
+  const currentOverlayObj =
+    OVERLAY_CATALOG.find((o) => o.id === overlayStyle) || OVERLAY_CATALOG[0];
+
+  const stageAnimClass =
+    transitionAnimKey > 0 && transition !== "none" && transition !== "fadewhite" && transition !== "fadeblack"
+      ? `anim-tr-${transition}`
+      : "";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {initialTrend && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-5 py-3 text-xs">
           <div className="flex items-center gap-2 text-emerald-200">
             <Flame className="h-4 w-4 text-amber-400" />
             <span>
-              已一键套用{initialTrend.platform === "douyin" ? "抖音" : "小红书"}热点灵感：
+              已套用{initialTrend.platform === "douyin" ? "抖音" : "小红书"}热点灵感：
               <strong className="ml-1 text-white">「{initialTrend.title}」</strong>
-              （已自动配置对应画幅、花字标题、转场与 BGM，只需拖入你的视频片段即可成片！）
+              （已自动配置对应画幅、花字、转场与音乐）
             </span>
           </div>
           {onClearTrend && (
-            <button
-              type="button"
-              onClick={onClearTrend}
-              className="rounded-md p-1 text-emerald-300 hover:bg-emerald-500/20"
-            >
+            <button type="button" onClick={onClearTrend} className="rounded p-1 hover:bg-emerald-500/20">
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: Multi-clip upload + Simple Settings */}
-        <div className="space-y-4 lg:col-span-7">
-          {/* Dropzone */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOver(false);
-              addFiles(e.dataTransfer.files);
-            }}
-            className={`rounded-2xl border-2 border-dashed p-6 text-center transition ${
-              dragOver
-                ? "border-indigo-400 bg-indigo-500/10"
-                : "border-slate-700 bg-slate-900/60 hover:border-indigo-500/60"
-            }`}
-          >
-            <Upload className="mx-auto mb-2.5 h-8 w-8 text-indigo-400" />
-            <div className="text-sm font-semibold text-white">
-              拖入多个视频片段，或点击批量选择（MP4 / MOV / WebM）
-            </div>
-            <p className="mt-1 text-xs text-slate-400">
-              支持单段预览与自定义截取秒数、平滑转场拼接、在线试听 BGM 与爆款花字烧录
-            </p>
-            <label className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500">
-              <Upload className="h-3.5 w-3.5" />
-              批量选择视频片段
-              <input
-                type="file"
-                accept="video/*"
-                multiple
-                className="hidden"
-                onChange={(e) => addFiles(e.target.files)}
-              />
-            </label>
+      {/* Modern 3-Column Visual NLE Studio Layout */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* COL 1 (4/12): Visual Resource & Effects Library */}
+        <div className="flex flex-col overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/75 xl:col-span-4">
+          {/* Resource Category Tabs */}
+          <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-950/60 p-1.5">
+            {[
+              { id: "clips", label: `素材(${clips.length})`, icon: <Film className="h-4 w-4" /> },
+              { id: "transitions", label: "转场(8)", icon: <Shuffle className="h-4 w-4" /> },
+              { id: "titles", label: "花字(6)", icon: <Type className="h-4 w-4" /> },
+              { id: "music", label: "音乐(6)", icon: <Music className="h-4 w-4" /> },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setResourceTab(t.id as ResourceTab)}
+                className={`flex flex-col items-center gap-1 rounded-2xl py-2.5 text-[11px] font-semibold transition ${
+                  resourceTab === t.id
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
+                    : "text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
+                }`}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
           </div>
 
-          {/* Uploaded clip queue with per-clip duration & preview */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="text-sm font-semibold text-white">
-                待剪辑片段队列（{clips.length} 段）
-              </span>
-              {clips.length > 0 && (
-                <button
-                  type="button"
-                  onClick={clearClips}
-                  className="text-xs text-slate-500 hover:text-rose-400"
+          {/* Drawer Body */}
+          <div className="flex-1 overflow-y-auto p-5" style={{ maxHeight: "610px" }}>
+            {/* TAB 1: CLIPS */}
+            {resourceTab === "clips" && (
+              <div className="space-y-4">
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    addFiles(e.dataTransfer.files);
+                  }}
+                  className={`rounded-2xl border-2 border-dashed p-6 text-center transition ${
+                    dragOver
+                      ? "border-indigo-400 bg-indigo-500/10"
+                      : "border-slate-700 bg-slate-950/50 hover:border-indigo-500/60"
+                  }`}
                 >
-                  清空队列
-                </button>
-              )}
-            </div>
+                  <Upload className="mx-auto mb-2 h-7 w-7 text-indigo-400" />
+                  <div className="text-sm font-semibold text-white">拖入视频片段或点击上传</div>
+                  <p className="mt-1 text-xs text-slate-400">支持批量导入 MP4 / MOV / WebM</p>
+                  <label className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500">
+                    <Upload className="h-3.5 w-3.5" />
+                    选择视频片段
+                    <input
+                      type="file"
+                      accept="video/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => addFiles(e.target.files)}
+                    />
+                  </label>
+                </div>
 
-            {clips.length === 0 ? (
-              <div className="rounded-xl bg-slate-950/60 py-7 text-center text-xs text-slate-500">
-                尚未添加片段。上传 2~6 个实拍或素材片段即可体验一键自动混剪。
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {clips.map((c, idx) => (
-                  <div
-                    key={`${c.file.name}-${idx}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-500/20 text-xs font-bold text-indigo-300">
-                        {idx + 1}
-                      </span>
-                      <Film className="h-4 w-4 shrink-0 text-slate-500" />
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-medium text-white">{c.file.name}</div>
-                        <div className="text-[11px] text-slate-500">{formatSize(c.file.size)}</div>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2">
-                      <div className="flex items-center gap-1 text-[11px] text-slate-400">
-                        <span>截取</span>
-                        <input
-                          type="number"
-                          min="1"
-                          max="30"
-                          step="0.5"
-                          value={c.maxSec}
-                          onChange={(e) => updateClipMaxSec(idx, Number(e.target.value) || 3)}
-                          className="w-14 rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-center text-xs text-cyan-300"
-                        />
-                        <span>秒</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewClip(c)}
-                        title="预览该片段"
-                        className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-cyan-300"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveClip(idx, -1)}
-                        className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => moveClip(idx, 1)}
-                        className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeClip(idx)}
-                        className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                {clips.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-500">
+                    暂无片段。导入后点击任意片段可在中间大画布实时预览效果。
                   </div>
-                ))}
+                ) : (
+                  <div className="space-y-2.5">
+                    {clips.map((c, idx) => (
+                      <div
+                        key={`${c.file.name}-${idx}`}
+                        onClick={() => {
+                          setSelectedClipIdx(idx);
+                          setStageMode("live");
+                        }}
+                        className={`cursor-pointer rounded-2xl border p-3 transition ${
+                          selectedClipIdx === idx
+                            ? "border-indigo-500 bg-indigo-500/10"
+                            : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-xs font-bold text-white">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-semibold text-white">
+                                {c.file.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500">{formatSize(c.file.size)}</div>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveClip(idx, -1);
+                              }}
+                              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                moveClip(idx, 1);
+                              }}
+                              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeClip(idx);
+                              }}
+                              className="rounded p-1 text-slate-500 hover:text-rose-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="mt-2.5 flex items-center justify-between border-t border-slate-800/70 pt-2 text-[11px] text-slate-400">
+                          <span>本段截取时长</span>
+                          <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="number"
+                              min="1"
+                              max="30"
+                              step="0.5"
+                              value={c.maxSec}
+                              onChange={(e) => updateClipMaxSec(idx, Number(e.target.value) || 3)}
+                              className="w-16 rounded-lg border border-slate-700 bg-slate-900 px-2 py-0.5 text-center text-xs font-semibold text-cyan-300"
+                            />
+                            <span>秒</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: 8 VISUAL TRANSITION CARDS */}
+            {resourceTab === "transitions" && (
+              <div className="space-y-3">
+                <div className="text-xs text-slate-400">
+                  点击任意转场卡片，中间大画布会立即演示对应过渡动效：
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  {TRANSITION_CATALOG.map((tr) => {
+                    const active = transition === tr.id;
+                    return (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        onClick={() => selectTransition(tr.id)}
+                        className={`group overflow-hidden rounded-2xl border p-2.5 text-left transition ${
+                          active
+                            ? "border-indigo-500 bg-indigo-500/15 ring-1 ring-indigo-500/40"
+                            : "border-slate-800 bg-slate-950/70 hover:border-slate-600"
+                        }`}
+                      >
+                        {/* Visual split-frame preview thumbnail */}
+                        <div className="relative mb-2.5 flex h-16 w-full overflow-hidden rounded-xl bg-slate-900">
+                          <div className={`w-1/2 bg-gradient-to-br ${tr.gradient} opacity-80`} />
+                          <div className="w-1/2 bg-slate-800/90" />
+                          <div className="absolute inset-0 flex items-center justify-center">
+                            <span className="rounded-md bg-black/65 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+                              A → B
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold text-white">{tr.name}</span>
+                          <span className="text-[10px] text-cyan-300">{tr.tag}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: 6 VISUAL OVERLAY TITLE CARDS */}
+            {resourceTab === "titles" && (
+              <div className="space-y-4">
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">顶部钩子大字（画布实时预览）</label>
+                    <input
+                      value={headline}
+                      onChange={(e) => {
+                        setHeadline(e.target.value);
+                        setStageMode("live");
+                      }}
+                      placeholder="输入顶部吸睛标题..."
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">底部金句 / 引导字幕</label>
+                    <input
+                      value={caption}
+                      onChange={(e) => {
+                        setCaption(e.target.value);
+                        setStageMode("live");
+                      }}
+                      placeholder="输入底部引导文案..."
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  {OVERLAY_CATALOG.map((ov) => {
+                    const active = overlayStyle === ov.id;
+                    return (
+                      <button
+                        key={ov.id}
+                        type="button"
+                        onClick={() => {
+                          setOverlayStyle(ov.id);
+                          setStageMode("live");
+                        }}
+                        className={`rounded-2xl border p-3 text-left transition ${
+                          active
+                            ? "border-indigo-500 bg-indigo-500/15 ring-1 ring-indigo-500/40"
+                            : "border-slate-800 bg-slate-950/70 hover:border-slate-600"
+                        }`}
+                      >
+                        <div className="mb-2 flex h-12 items-center justify-center rounded-xl bg-slate-900/90 px-2">
+                          <span className={`truncate rounded-lg px-2.5 py-1 text-[11px] font-bold ${ov.previewClass}`}>
+                            爆款花字示例
+                          </span>
+                        </div>
+                        <div className="text-xs font-semibold text-white">{ov.name}</div>
+                        <div className="mt-0.5 text-[10px] text-slate-400">{ov.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: 6 VISUAL MUSIC CARDS WITH ONE-CLICK AUDITION */}
+            {resourceTab === "music" && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-950/80 p-2">
+                  <button
+                    type="button"
+                    onClick={() => setBgmMode("duck")}
+                    className={`flex-1 rounded-lg py-1.5 text-xs font-medium transition ${
+                      bgmMode === "duck" ? "bg-indigo-600 text-white" : "text-slate-400"
+                    }`}
+                  >
+                    保留原声 + BGM铺底
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBgmMode("music_only")}
+                    className={`flex-1 rounded-lg py-1.5 text-xs font-medium transition ${
+                      bgmMode === "music_only" ? "bg-indigo-600 text-white" : "text-slate-400"
+                    }`}
+                  >
+                    纯音乐卡点 (静音原声)
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {BGM_CATALOG.map((m) => {
+                    const active = !bgmFile && bgmPreset === m.id;
+                    const playing = playingBgmId === m.id;
+                    return (
+                      <div
+                        key={m.id}
+                        onClick={() => {
+                          setBgmFile(null);
+                          setBgmPreset(m.id);
+                        }}
+                        className={`flex cursor-pointer items-center justify-between gap-3 rounded-2xl border p-3 transition ${
+                          active
+                            ? "border-indigo-500 bg-indigo-500/15"
+                            : "border-slate-800 bg-slate-950/70 hover:border-slate-600"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-white">{m.name}</span>
+                            <span className={`text-[10px] font-mono ${m.accent}`}>{m.bpm}</span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-400">{m.mood}</div>
+                        </div>
+
+                        {m.id !== "none" && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleBgmPlay(m.id);
+                            }}
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
+                              playing
+                                ? "bg-amber-500 text-slate-950"
+                                : "bg-slate-800 text-cyan-300 hover:bg-indigo-600 hover:text-white"
+                            }`}
+                          >
+                            {playing ? (
+                              <Square className="h-3.5 w-3.5 fill-current" />
+                            ) : (
+                              <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="rounded-2xl border border-dashed border-slate-700 bg-slate-950/60 p-3.5 text-center">
+                  <label className="flex cursor-pointer items-center justify-center gap-2 text-xs font-medium text-indigo-300 hover:text-indigo-200">
+                    <Upload className="h-4 w-4" />
+                    {bgmFile ? `已选自定义音乐：${bgmFile.name}` : "上传本地 MP3 / WAV / M4A 音乐"}
+                    <input
+                      type="file"
+                      accept="audio/*,.mp3,.wav,.m4a"
+                      className="hidden"
+                      onChange={(e) => {
+                        audioRef.current?.pause();
+                        setPlayingBgmId(null);
+                        setBgmFile(e.target.files?.[0] || null);
+                      }}
+                    />
+                  </label>
+                  {bgmFile && (
+                    <div className="mt-2 flex justify-center gap-3 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => toggleBgmPlay("custom")}
+                        className="text-cyan-300 hover:underline"
+                      >
+                        {playingBgmId === "custom" ? "停止试听" : "试听自定义音乐"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBgmFile(null)}
+                        className="text-rose-400 hover:underline"
+                      >
+                        移除
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
+        </div>
 
-          {/* AI Director One-Sentence Auto-Edit Card */}
-          <div className="space-y-3 rounded-2xl border border-indigo-500/40 bg-indigo-500/10 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                <Sparkles className="h-4 w-4 text-indigo-400" />
-                一句话 AI 导演自动剪辑（自动挑高光 + 智能排序 + 配乐出片）
-              </div>
-              <span className="rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-[10px] font-medium text-indigo-300">
-                支持大模型 / 本地高光双引擎
-              </span>
-            </div>
-
-            <textarea
-              rows={2}
-              value={aiPrompt}
-              onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder="输入你的剪辑需求，如：帮我剪成 12 秒抖音快切爆款，挑最精彩画面，配霓虹标题..."
-              className="w-full rounded-xl border border-indigo-500/30 bg-slate-950/90 px-3.5 py-2 text-xs text-white focus:border-indigo-400 focus:outline-none"
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  "15秒抖音快切爆款，自动挑高光画面",
-                  "小红书 3:4 舒缓氛围种草合集",
-                  "10秒纯音乐卡点高能引流切片",
-                  "数码科技干货横屏 16:9 评测混剪",
-                ].map((presetText) => (
-                  <button
-                    key={presetText}
-                    type="button"
-                    onClick={() => setAiPrompt(presetText)}
-                    className="rounded-full border border-slate-700 bg-slate-950/70 px-2.5 py-1 text-[11px] text-slate-300 hover:border-indigo-400 hover:text-indigo-300"
-                  >
-                    {presetText}
-                  </button>
-                ))}
-              </div>
-
+        {/* COL 2 (5/12): Center Large WYSIWYG Preview Stage */}
+        <div className="flex flex-col rounded-3xl border border-slate-800 bg-slate-900/75 p-5 xl:col-span-5">
+          {/* Stage Header Controls */}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 rounded-xl bg-slate-950 p-1">
               <button
                 type="button"
-                disabled={aiDirecting || rendering || clips.length === 0}
-                onClick={handleAIDirectorRun}
-                className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-lg shadow-indigo-500/25 hover:bg-indigo-500 disabled:opacity-50"
+                onClick={() => setStageMode("live")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  stageMode === "live" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
               >
-                {aiDirecting ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    AI 导演分析高光并自动渲染中...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3.5 w-3.5" />
-                    AI 导演一键自动出片
-                  </>
-                )}
+                实时效果画布
+              </button>
+              <button
+                type="button"
+                onClick={() => setStageMode("output")}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  stageMode === "output" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                成片播放 {activeJob ? "●" : ""}
               </button>
             </div>
 
-            {directorPlan && (
-              <div className="rounded-xl border border-indigo-500/30 bg-slate-950/80 p-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-indigo-300">
-                    AI 导演剪辑决策单（{directorPlan.mode === "llm" ? "大模型总导演" : "本地高光智能导演"}）
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    {directorPlan.aspect_ratio} · {directorPlan.speed}x · {directorPlan.transition}
-                  </span>
-                </div>
-                <p className="mt-1.5 leading-relaxed text-slate-300">{directorPlan.director_note}</p>
-                <div className="mt-2.5 space-y-1.5">
-                  {directorPlan.clip_plan.map((step, i) => (
+            <div className="flex items-center gap-1.5">
+              {(["9:16", "3:4", "16:9"] as AspectRatioType[]).map((ar) => (
+                <button
+                  key={ar}
+                  type="button"
+                  onClick={() => {
+                    setAspectRatio(ar);
+                    if (ar === "9:16") setTargetPlatform("douyin");
+                    if (ar === "3:4") setTargetPlatform("xiaohongshu");
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                    aspectRatio === ar
+                      ? "border-cyan-500 bg-cyan-500/15 text-cyan-300"
+                      : "border-slate-700 bg-slate-950 text-slate-400"
+                  }`}
+                >
+                  {ar}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Center Canvas */}
+          <div className="flex flex-1 items-center justify-center rounded-2xl bg-slate-950/95 p-4">
+            {stageMode === "output" && activeJob?.output_url ? (
+              <video
+                key={activeJob.id}
+                src={activeJob.output_url}
+                controls
+                playsInline
+                className="max-h-[470px] w-full rounded-xl bg-black object-contain"
+              />
+            ) : (
+              <div
+                key={transitionAnimKey}
+                className={`relative flex items-center justify-center overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950 shadow-2xl ${stageAspectClass} ${stageAnimClass}`}
+              >
+                {activeClip ? (
+                  <video
+                    key={activeClip.previewUrl}
+                    src={activeClip.previewUrl}
+                    controls
+                    playsInline
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="px-6 text-center">
+                    <Sparkles className="mx-auto mb-3 h-10 w-10 text-indigo-400/80" />
+                    <div className="text-sm font-semibold text-white">所见即所得实时画布</div>
+                    <p className="mt-1.5 text-xs text-slate-400">
+                      左侧切换花字或转场可立刻在这里看到真实视觉效果，导入视频片段后直接叠加预览
+                    </p>
+                  </div>
+                )}
+
+                {/* Flash White / Black Transition Preview Overlay */}
+                {transitionAnimKey > 0 && transition === "fadewhite" && (
+                  <div className="anim-flash-white pointer-events-none absolute inset-0 bg-white opacity-0" />
+                )}
+                {transitionAnimKey > 0 && transition === "fadeblack" && (
+                  <div className="anim-flash-black pointer-events-none absolute inset-0 bg-black opacity-0" />
+                )}
+
+                {/* Live WYSIWYG Top Headline */}
+                {overlayStyle !== "none" && headline.trim() && (
+                  <div className="pointer-events-none absolute inset-x-3 top-[8%] flex justify-center">
                     <div
-                      key={`${step.clip_index}-${i}`}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900/90 px-2.5 py-1.5 text-[11px]"
+                      className={`max-w-full rounded-xl px-3.5 py-2 text-center text-sm font-bold leading-snug shadow-xl ${currentOverlayObj.previewClass}`}
                     >
-                      <div className="flex items-center gap-2">
-                        <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 font-semibold text-indigo-300">
-                          {i + 1}. {step.role}
-                        </span>
-                        <span className="font-medium text-white">{step.filename}</span>
-                      </div>
-                      <div className="text-slate-400">
-                        <span className="font-mono text-cyan-300">
-                          {step.start.toFixed(1)}s - {step.end.toFixed(1)}s
-                        </span>{" "}
-                        · {step.reason}
-                      </div>
+                      {headline}
                     </div>
-                  ))}
-                </div>
+                  </div>
+                )}
+
+                {/* Live WYSIWYG Bottom Caption */}
+                {overlayStyle !== "none" && caption.trim() && (
+                  <div className="pointer-events-none absolute inset-x-4 bottom-[12%] flex justify-center">
+                    <div
+                      className={`rounded-lg px-3 py-1 text-center text-xs font-medium ${
+                        overlayStyle === "xhs_editorial"
+                          ? "bg-white/90 text-slate-900 shadow"
+                          : "bg-black/75 text-white"
+                      }`}
+                    >
+                      {caption}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Presets, Transitions, BGM & Overlays */}
-          <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-sm font-semibold text-white">
-                <Sparkles className="h-4 w-4 text-amber-400" />
-                成片风格、转场与 BGM 配乐
+          {/* Stage Footer Status Bar */}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-lg bg-slate-950 px-2.5 py-1 text-cyan-300">
+                转场：{TRANSITION_CATALOG.find((x) => x.id === transition)?.name}
               </span>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => applyPreset("dy")}
-                  className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 text-xs text-cyan-300 hover:bg-cyan-500/20"
-                >
-                  抖音 9:16 快切
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyPreset("xhs")}
-                  className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-xs text-rose-300 hover:bg-rose-500/20"
-                >
-                  小红书 3:4 种草
-                </button>
-                <button
-                  type="button"
-                  onClick={() => applyPreset("wide")}
-                  className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300 hover:bg-amber-500/20"
-                >
-                  横屏 16:9
-                </button>
-              </div>
+              <span className="rounded-lg bg-slate-950 px-2.5 py-1 text-indigo-300">
+                花字：{currentOverlayObj.name}
+              </span>
+              <span className="rounded-lg bg-slate-950 px-2.5 py-1 text-emerald-300">
+                音乐：{bgmFile ? bgmFile.name.slice(0, 10) : BGM_CATALOG.find((x) => x.id === bgmPreset)?.name}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStageMode("live");
+                setTransitionAnimKey((k) => k + 1);
+              }}
+              className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-indigo-400"
+            >
+              预览转场动效
+            </button>
+          </div>
+        </div>
+
+        {/* COL 3 (3/12): Clean Export Inspector & History */}
+        <div className="flex flex-col space-y-5 xl:col-span-3">
+          <div className="space-y-4 rounded-3xl border border-slate-800 bg-slate-900/75 p-5">
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Sliders className="h-4 w-4 text-indigo-400" />
+              导出参数与一键成片
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">成片名称</label>
-                <input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">
-                  新片段默认上限：<strong className="text-cyan-300">{maxSecPerClip}s</strong>
-                </label>
-                <input
-                  type="range"
-                  min="1.5"
-                  max="10"
-                  step="0.5"
-                  value={maxSecPerClip}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setMaxSecPerClip(v);
-                    setClips((prev) => prev.map((c) => ({ ...c, maxSec: v })));
-                  }}
-                  className="mt-2 w-full accent-indigo-500"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-400">
-                  全局倍速：<strong className="text-indigo-300">{speed.toFixed(2)}x</strong>
-                </label>
-                <input
-                  type="range"
-                  min="0.8"
-                  max="1.5"
-                  step="0.05"
-                  value={speed}
-                  onChange={(e) => setSpeed(Number(e.target.value))}
-                  className="mt-2 w-full accent-indigo-500"
-                />
-              </div>
-            </div>
-
-            {/* Transition & BGM Controls with Audition Button */}
-            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-[11px] text-slate-400">片段转场效果</label>
-                <select
-                  value={transition}
-                  onChange={(e) => setTransition(e.target.value as "none" | "fade" | "fadewhite" | "wipeleft")}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
-                >
-                  <option value="fade">柔和叠化 (Fade)</option>
-                  <option value="fadewhite">闪白卡点 (抖音热门)</option>
-                  <option value="wipeleft">左滑切镜 (干货对比)</option>
-                  <option value="none">无转场硬切</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 flex items-center justify-between text-[11px] text-slate-400">
-                  <span className="flex items-center gap-1">
-                    <Music className="h-3 w-3 text-cyan-400" /> BGM 背景音乐
-                  </span>
-                  {(bgmPreset !== "none" || bgmFile) && (
-                    <button
-                      type="button"
-                      onClick={toggleBgmPreview}
-                      className="flex items-center gap-1 text-[11px] font-medium text-cyan-300 hover:underline"
-                    >
-                      {playingBgm ? (
-                        <>
-                          <Square className="h-2.5 w-2.5 fill-current" /> 停止
-                        </>
-                      ) : (
-                        <>
-                          <Play className="h-2.5 w-2.5 fill-current" /> 试听
-                        </>
-                      )}
-                    </button>
-                  )}
-                </label>
-                <select
-                  value={bgmPreset}
-                  onChange={(e) => {
-                    audioRef.current?.pause();
-                    setPlayingBgm(false);
-                    setBgmPreset(e.target.value as "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse");
-                    setBgmFile(null);
-                  }}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
-                >
-                  <option value="upbeat_pop">内置：轻快卡点节奏</option>
-                  <option value="chill_lofi">内置：小红书舒缓氛围</option>
-                  <option value="tech_pulse">内置：科技脉冲节拍</option>
-                  <option value="none">不加 BGM</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] text-slate-400">音频混音模式</label>
-                <select
-                  value={bgmMode}
-                  onChange={(e) => setBgmMode(e.target.value as "duck" | "music_only")}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
-                >
-                  <option value="duck">保留原声（BGM 轻声铺底）</option>
-                  <option value="music_only">纯音乐卡点（静音原声）</option>
-                </select>
-              </div>
-              <div className="flex items-center justify-between sm:col-span-3">
-                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-indigo-300 hover:text-indigo-200">
-                  <Upload className="h-3.5 w-3.5" />
-                  {bgmFile ? `已选自定义 BGM：${bgmFile.name}` : "或上传本地 MP3 / WAV 作为背景音乐"}
-                  <input
-                    type="file"
-                    accept="audio/*,.mp3,.wav,.m4a"
-                    className="hidden"
-                    onChange={(e) => {
-                      audioRef.current?.pause();
-                      setPlayingBgm(false);
-                      setBgmFile(e.target.files?.[0] || null);
-                    }}
-                  />
-                </label>
-                {bgmFile && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioRef.current?.pause();
-                      setPlayingBgm(false);
-                      setBgmFile(null);
-                    }}
-                    className="text-[11px] text-slate-500 hover:text-rose-400"
-                  >
-                    清除自定义音频
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs text-slate-400">成片名称</label>
               <input
-                value={headline}
-                onChange={(e) => setHeadline(e.target.value)}
-                placeholder="顶部花字标题（留空不叠加）"
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-              />
-              <input
-                value={caption}
-                onChange={(e) => setCaption(e.target.value)}
-                placeholder="底部引导金句（可选）"
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
-              <label className="flex cursor-pointer items-center gap-1.5">
+            <div>
+              <div className="mb-1 flex justify-between text-xs text-slate-400">
+                <span>全局节奏倍速</span>
+                <strong className="text-indigo-300">{speed.toFixed(2)}x</strong>
+              </div>
+              <input
+                type="range"
+                min="0.8"
+                max="1.5"
+                step="0.05"
+                value={speed}
+                onChange={(e) => setSpeed(Number(e.target.value))}
+                className="w-full accent-indigo-500"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex justify-between text-xs text-slate-400">
+                <span>批量统一每段时长</span>
+                <strong className="text-cyan-300">{maxSecPerClip}s</strong>
+              </div>
+              <input
+                type="range"
+                min="1.5"
+                max="10"
+                step="0.5"
+                value={maxSecPerClip}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setMaxSecPerClip(v);
+                  setClips((prev) => prev.map((c) => ({ ...c, maxSec: v })));
+                }}
+                className="w-full accent-indigo-500"
+              />
+            </div>
+
+            <div className="space-y-2.5 pt-1 text-xs text-slate-300">
+              <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={removeSilence}
                   onChange={(e) => setRemoveSilence(e.target.checked)}
                   className="accent-indigo-500"
                 />
-                自动跳过片头静音
+                自动跳过片头静音气口
               </label>
-              <label className="flex cursor-pointer items-center gap-1.5">
+              <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={antiJumpCut}
                   onChange={(e) => setAntiJumpCut(e.target.checked)}
                   className="accent-indigo-500"
                 />
-                防跳切交替推镜
+                防跳切交替微推镜 (1.06x)
               </label>
-              <select
-                value={overlayStyle}
-                onChange={(e) => setOverlayStyle(e.target.value as OverlayStyleType)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
-              >
-                <option value="douyin_neon">花字：抖音霓虹</option>
-                <option value="xhs_editorial">花字：小红书杂志</option>
-                <option value="minimal_gold">花字：极简黑金</option>
-                <option value="none">不加花字</option>
-              </select>
             </div>
 
             {error && (
-              <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                 {error}
               </div>
             )}
@@ -778,128 +966,92 @@ export function MultiClipPanel({
               type="button"
               disabled={rendering || clips.length === 0}
               onClick={handleRender}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 hover:brightness-110 disabled:opacity-50"
             >
               {rendering ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  正在自动混剪 {clips.length} 个片段（含转场与 BGM 混音）...
+                  正在渲染 MP4...
                 </>
               ) : (
                 <>
                   <Scissors className="h-4 w-4" />
-                  一键自动混剪成片（{aspectRatio} · {clips.length} 段）
+                  一键导出成片 ({clips.length} 段)
                 </>
               )}
             </button>
-          </div>
-        </div>
 
-        {/* Right: Output Preview & History */}
-        <div className="space-y-4 lg:col-span-5">
-          <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-              <span className="text-sm font-semibold text-white">成片预览（{jobs.length}）</span>
-              <div className="flex items-center gap-1.5">
-                {failedCount > 0 && (
-                  <button
-                    type="button"
-                    disabled={clearingFailed}
-                    onClick={handleClearFailed}
-                    className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
-                  >
-                    清理失败 ({failedCount})
-                  </button>
-                )}
-                {window.clipPulseDesktop?.isDesktop && activeJob?.output_url && (
+            {activeJob?.output_url && (
+              <div className="flex gap-2">
+                <a
+                  href={activeJob.output_url}
+                  download={`${activeJob.title}.mp4`}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500/15 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  下载 MP4
+                </a>
+                {window.clipPulseDesktop?.isDesktop && (
                   <button
                     type="button"
                     onClick={() => {
                       const fname = activeJob.output_url.split("/").pop() || "";
                       window.clipPulseDesktop?.revealExportFile(fname);
                     }}
-                    className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:border-indigo-500/50"
+                    className="flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:border-indigo-500/50"
                   >
                     <FolderOpen className="h-3.5 w-3.5" />
-                    打开目录
+                    目录
                   </button>
                 )}
-                {activeJob?.output_url && (
-                  <a
-                    href={activeJob.output_url}
-                    download={`${activeJob.title}.mp4`}
-                    className="flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    下载 MP4
-                  </a>
-                )}
-              </div>
-            </div>
-
-            {activeJob?.status === "failed" ? (
-              <div className="border-b border-slate-800 bg-rose-500/10 p-5 text-xs text-rose-300">
-                <div className="flex items-center gap-1.5 font-semibold">
-                  <AlertCircle className="h-4 w-4" />
-                  该导出任务渲染失败：{activeJob.title}
-                </div>
-                <p className="mt-1.5 break-all text-slate-400">
-                  {activeJob.error_message || "历史失败任务，可点击右上角「清理失败」移除。"}
-                </p>
-              </div>
-            ) : activeJob?.output_url ? (
-              <div className="border-b border-slate-800">
-                <video
-                  key={activeJob.id}
-                  src={activeJob.output_url}
-                  controls
-                  playsInline
-                  className="max-h-[340px] w-full bg-black object-contain"
-                />
-                <div className="flex items-center justify-between px-4 py-2.5 text-xs text-slate-400">
-                  <span className="flex items-center gap-1.5 truncate text-white">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    {activeJob.title}
-                  </span>
-                  <span className="shrink-0">
-                    {activeJob.aspect_ratio} · {activeJob.output_duration.toFixed(1)}s ({activeJob.segments_count}段)
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="px-4 py-16 text-center text-xs text-slate-500">
-                在左侧上传多个视频片段并点击「一键自动混剪成片」，成片将直接在此播放并支持下载。
               </div>
             )}
+          </div>
 
-            {jobs.length > 0 && (
-              <div className="max-h-56 space-y-1.5 overflow-y-auto p-3">
+          {/* Export History */}
+          <div className="flex-1 rounded-3xl border border-slate-800 bg-slate-900/75 p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="text-xs font-semibold text-white">导出记录 ({jobs.length})</span>
+              {failedCount > 0 && (
+                <button
+                  type="button"
+                  disabled={clearingFailed}
+                  onClick={handleClearFailed}
+                  className="rounded-lg bg-rose-500/15 px-2 py-0.5 text-[10px] font-medium text-rose-300 hover:bg-rose-500/25"
+                >
+                  清理失败 ({failedCount})
+                </button>
+              )}
+            </div>
+
+            {jobs.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-500">暂无导出成片</div>
+            ) : (
+              <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
                 {jobs.map((job) => (
                   <div
                     key={job.id}
-                    onClick={() => onSelectJob(job)}
-                    className={`flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-xs transition ${
+                    onClick={() => {
+                      onSelectJob(job);
+                      if (job.output_url) setStageMode("output");
+                    }}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
                       activeJob?.id === job.id
                         ? "border-indigo-500/60 bg-indigo-500/10"
-                        : "border-slate-800 bg-slate-950/50 hover:border-slate-700"
+                        : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <span
-                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                            job.status === "failed"
-                              ? "bg-rose-500/20 text-rose-300"
-                              : "bg-emerald-500/15 text-emerald-300"
-                          }`}
-                        >
-                          {job.status === "failed" ? "失败" : "完成"}
-                        </span>
+                        {job.status === "failed" ? (
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        )}
                         <span className="truncate font-medium text-slate-200">{job.title}</span>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        {job.target_platform === "douyin" ? "抖音" : "小红书"} · {job.aspect_ratio} ·{" "}
-                        {job.output_duration.toFixed(1)}s
+                      <div className="mt-0.5 text-[10px] text-slate-500">
+                        {job.aspect_ratio} · {job.output_duration.toFixed(1)}s
                       </div>
                     </div>
                     <button
@@ -920,39 +1072,6 @@ export function MultiClipPanel({
           </div>
         </div>
       </div>
-
-      {/* Single uploaded clip preview modal */}
-      {previewClip && (
-        <div
-          onClick={() => setPreviewClip(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-              <span className="truncate text-sm font-semibold text-white">
-                片段预览：{previewClip.file.name}（截取前 {previewClip.maxSec}s）
-              </span>
-              <button
-                type="button"
-                onClick={() => setPreviewClip(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <video
-              src={previewClip.previewUrl}
-              controls
-              autoPlay
-              playsInline
-              className="max-h-[65vh] w-full bg-black object-contain"
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

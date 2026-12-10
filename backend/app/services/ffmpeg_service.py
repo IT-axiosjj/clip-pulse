@@ -417,13 +417,22 @@ def _create_overlay_png(
         box_y1 = box_y0 + box_h
 
         if style == "douyin_neon":
-            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=22, fill=(15, 23, 42, 210), outline=(34, 211, 238, 235), width=4)
+            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=22, fill=(15, 23, 42, 215), outline=(34, 211, 238, 240), width=4)
             text_color = (254, 240, 138, 255)
         elif style == "xhs_editorial":
-            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=24, fill=(255, 251, 245, 235), outline=(244, 63, 94, 210), width=3)
+            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=24, fill=(255, 251, 245, 240), outline=(244, 63, 94, 215), width=3)
             text_color = (30, 41, 59, 255)
+        elif style == "cyber_glitch":
+            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=20, fill=(30, 11, 54, 225), outline=(192, 132, 252, 245), width=4)
+            text_color = (103, 232, 249, 255)
+        elif style == "variety_pop":
+            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=26, fill=(250, 204, 21, 245), outline=(225, 29, 72, 245), width=5)
+            text_color = (15, 23, 42, 255)
+        elif style == "cinema_sub":
+            draw.rectangle([0, box_y0, width, box_y1], fill=(0, 0, 0, 155))
+            text_color = (248, 250, 252, 255)
         else:  # minimal_gold
-            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=18, fill=(10, 10, 14, 200), outline=(245, 158, 11, 220), width=3)
+            draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=18, fill=(10, 10, 14, 205), outline=(245, 158, 11, 225), width=3)
             text_color = (255, 255, 255, 255)
 
         cur_y = box_y0 + 16
@@ -576,19 +585,40 @@ def render_auto_edit(
             overlay_path.unlink(missing_ok=True)
 
 
+VALID_BGM_PRESETS = (
+    "upbeat_pop",
+    "chill_lofi",
+    "tech_pulse",
+    "cinematic_epic",
+    "funky_groove",
+    "warm_acoustic",
+)
+
+VALID_TRANSITIONS = (
+    "none",
+    "fade",
+    "fadewhite",
+    "fadeblack",
+    "wipeleft",
+    "slideup",
+    "circleopen",
+    "dissolve",
+    "zoomin",
+)
+
+
 def ensure_builtin_bgm(bgm_dir: Path, preset: str) -> Path | None:
     """
-    Generate clean, royalty-free synthesized rhythm BGM loops locally via FFmpeg
-    so BGM mixing works out of the box without external copyright issues.
+    Generate 6 clean, royalty-free synthesized rhythm BGM loops locally via FFmpeg
+    so BGM preview and mixing work out of the box without copyright issues.
     """
-    if preset not in ("upbeat_pop", "chill_lofi", "tech_pulse"):
+    if preset not in VALID_BGM_PRESETS:
         return None
     bgm_dir.mkdir(parents=True, exist_ok=True)
     out_file = bgm_dir / f"{preset}.m4a"
     if out_file.exists() and out_file.stat().st_size > 4000:
         return out_file
 
-    # Pleasant harmonic chord + subtle rhythmic pulse expressions using aevalsrc
     if preset == "upbeat_pop":
         expr = (
             "0.22*sin(2*PI*261.63*t)*abs(sin(2*PI*2*t))"
@@ -603,11 +633,32 @@ def ensure_builtin_bgm(bgm_dir: Path, preset: str) -> Path | None:
             "+0.14*sin(2*PI*329.63*t)"
             "+0.08*sin(2*PI*392.00*t)*abs(sin(2*PI*1*t))"
         )
-    else:  # tech_pulse
+    elif preset == "tech_pulse":
         expr = (
             "0.20*sin(2*PI*196.00*t)*pow(abs(sin(2*PI*2.5*t)),2)"
             "+0.16*sin(2*PI*293.66*t)*abs(cos(2*PI*1.25*t))"
             "+0.12*sin(2*PI*440.00*t)*pow(abs(sin(2*PI*5*t)),4)"
+        )
+    elif preset == "cinematic_epic":
+        expr = (
+            "0.24*sin(2*PI*130.81*t)*(0.7+0.3*sin(2*PI*0.25*t))"
+            "+0.18*sin(2*PI*196.00*t)*(0.6+0.4*sin(2*PI*0.5*t))"
+            "+0.14*sin(2*PI*261.63*t)*abs(sin(2*PI*0.5*t))"
+            "+0.10*sin(2*PI*329.63*t)*abs(cos(2*PI*0.25*t))"
+        )
+    elif preset == "funky_groove":
+        expr = (
+            "0.22*sin(2*PI*164.81*t)*pow(abs(sin(2*PI*3*t)),2)"
+            "+0.16*sin(2*PI*246.94*t)*abs(sin(2*PI*1.5*t))"
+            "+0.14*sin(2*PI*329.63*t)*pow(abs(cos(2*PI*3*t)),3)"
+            "+0.10*sin(2*PI*493.88*t)*pow(abs(sin(2*PI*6*t)),4)"
+        )
+    else:  # warm_acoustic
+        expr = (
+            "0.20*sin(2*PI*293.66*t)*exp(-mod(t,1.5)*1.4)"
+            "+0.16*sin(2*PI*369.99*t)*exp(-mod(t+0.5,1.5)*1.4)"
+            "+0.14*sin(2*PI*440.00*t)*exp(-mod(t+1.0,1.5)*1.4)"
+            "+0.10*sin(2*PI*587.33*t)*(0.5+0.5*sin(2*PI*0.75*t))"
         )
 
     res = _run_ffmpeg(
@@ -725,7 +776,7 @@ def render_multi_clip_edit(
 
     speed_clamped = max(0.5, min(2.0, float(speed)))
     max_clip_dur = max(1.0, min(30.0, float(max_sec_per_clip)))
-    valid_transition = transition if transition in ("none", "fade", "fadewhite", "wipeleft") else "none"
+    valid_transition = transition if transition in VALID_TRANSITIONS else "none"
     first_meta = probe_video(valid_paths[0])
     target_w, target_h = _target_dimensions(aspect_ratio, first_meta["width"], first_meta["height"])
     overlay_path = _create_overlay_png(target_w, target_h, overlay_style, headline, caption)

@@ -6,7 +6,35 @@ from pydantic import BaseModel, Field
 
 PlatformType = Literal["douyin", "xiaohongshu"]
 AspectRatioType = Literal["original", "9:16", "3:4", "16:9"]
-OverlayStyleType = Literal["none", "douyin_neon", "xhs_editorial", "minimal_gold"]
+OverlayStyleType = Literal[
+    "none",
+    "douyin_neon",
+    "xhs_editorial",
+    "minimal_gold",
+    "cyber_glitch",
+    "variety_pop",
+    "cinema_sub",
+]
+TransitionType = Literal[
+    "none",
+    "fade",
+    "fadewhite",
+    "fadeblack",
+    "wipeleft",
+    "slideup",
+    "circleopen",
+    "dissolve",
+    "zoomin",
+]
+BgmPresetType = Literal[
+    "none",
+    "upbeat_pop",
+    "chill_lofi",
+    "tech_pulse",
+    "cinematic_epic",
+    "funky_groove",
+    "warm_acoustic",
+]
 
 
 class VideoMetrics(BaseModel):
@@ -159,8 +187,8 @@ class RecipeCreateRequest(BaseModel):
     remove_silence: bool = True
     hook_seconds: float = 3.0
     max_duration: float = 20.0
-    transition: Literal["none", "fade", "fadewhite", "wipeleft"] = "fade"
-    bgm_preset: Literal["none", "upbeat_pop", "chill_lofi", "tech_pulse"] = "upbeat_pop"
+    transition: TransitionType = "fade"
+    bgm_preset: BgmPresetType = "upbeat_pop"
     overlay_style: OverlayStyleType = "douyin_neon"
     tags: list[str] = Field(default_factory=list)
 

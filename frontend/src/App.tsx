@@ -25,6 +25,7 @@ import {
   Moon,
   Pencil,
   RotateCcw,
+  Wand2,
 } from "lucide-react";
 import { api } from "./api";
 import type {
@@ -41,8 +42,9 @@ import { StudioView } from "./components/StudioView";
 import { RecipesView } from "./components/RecipesView";
 import { SettingsView } from "./components/SettingsView";
 import { RadarView } from "./components/RadarView";
+import { AIDirectorView } from "./components/AIDirectorView";
 
-type NavKey = "hub" | "radar" | "analyzer" | "studio" | "recipes" | "settings";
+type NavKey = "hub" | "radar" | "ai_edit" | "analyzer" | "studio" | "recipes" | "settings";
 
 function formatNumber(n: number): string {
   if (n >= 10000) return `${(n / 10000).toFixed(1)}w`;
@@ -198,7 +200,8 @@ export default function App() {
 
   const navItems: Array<{ key: NavKey; label: string; icon: React.ReactNode }> = [
     { key: "radar", label: "实时热门与搜热", icon: <Radar className="h-4 w-4" /> },
-    { key: "studio", label: "上传片段自动剪辑", icon: <Scissors className="h-4 w-4" /> },
+    { key: "ai_edit", label: "AI 智能剪辑", icon: <Wand2 className="h-4 w-4" /> },
+    { key: "studio", label: "自动剪辑工坊", icon: <Scissors className="h-4 w-4" /> },
     { key: "hub", label: "聚合素材库", icon: <LayoutGrid className="h-4 w-4" /> },
     { key: "analyzer", label: "AI 爆款拆解", icon: <Sparkles className="h-4 w-4" /> },
     { key: "recipes", label: "剪辑配方库", icon: <BookMarked className="h-4 w-4" /> },
@@ -302,16 +305,18 @@ export default function App() {
             <h1 className="text-2xl font-bold tracking-tight text-white">
               {nav === "hub" && "抖音 & 小红书爆款聚合素材库"}
               {nav === "radar" && "双平台热门自动捕获 & 关键词搜热"}
+              {nav === "ai_edit" && "AI 智能剪辑 · 一句话导演成片"}
               {nav === "analyzer" && "AI 视频爆款结构拆解"}
-              {nav === "studio" && "FFmpeg 自动化剪辑工坊"}
+              {nav === "studio" && "自动剪辑工坊 · 可视化三栏工作台"}
               {nav === "recipes" && "可复用爆款剪辑配方库"}
               {nav === "settings" && "AI 大模型引擎设置"}
             </h1>
             <p className="mt-1 text-xs text-slate-400">
               {nav === "hub" && "统一管理双平台爆款素材与本地视频，一键拆解结构并进入自动剪辑"}
               {nav === "radar" && "自动同步抖音实时热榜与小红书热门爆款，输入任意关键词实时抓取高热相关视频并一键入库"}
+              {nav === "ai_edit" && "丢入原始素材并输入一句话需求，AI 自动挑高光、排镜、配乐并输出完整剪辑决策单与 MP4 成片"}
               {nav === "analyzer" && "结合 FFmpeg 镜头/静音探测与 AI 拆解，精准提取黄金前 3 秒与二创脚本"}
-              {nav === "studio" && "套用双平台配方，真实裁剪拼接、自动去静音并导出 9:16 / 3:4 MP4 成片"}
+              {nav === "studio" && "可视化挑选 8 种转场、6 种中文花字与 6 套音乐，中间大画布实时所见即所得预览"}
               {nav === "recipes" && "将跑通的爆款剪辑节奏沉淀为团队模板，随时套用到新素材"}
               {nav === "settings" && "支持 OpenAI / Gemini / DeepSeek 兼容协议，未配置时自动使用本地引擎兜底"}
             </p>
@@ -640,6 +645,16 @@ export default function App() {
               setStudioAnalysis(null);
               setStudioRecipe(null);
               setNav("studio");
+            }}
+          />
+        )}
+
+        {nav === "ai_edit" && (
+          <AIDirectorView
+            jobs={jobs}
+            onJobCreated={(job) => {
+              setJobs((prev) => [job, ...prev]);
+              refreshAll();
             }}
           />
         )}

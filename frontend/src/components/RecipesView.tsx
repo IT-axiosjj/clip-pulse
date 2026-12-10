@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { Plus, Trash2, Wand2, Pencil, X } from "lucide-react";
 import { api } from "../api";
-import type { AspectRatioType, OverlayStyleType, PlatformType, RecipeItem } from "../types";
+import type {
+  AspectRatioType,
+  BgmPresetType,
+  OverlayStyleType,
+  PlatformType,
+  RecipeItem,
+  TransitionType,
+} from "../types";
 
 interface RecipesViewProps {
   recipes: RecipeItem[];
@@ -14,7 +21,12 @@ interface RecipesViewProps {
 const TRANSITION_LABELS: Record<string, string> = {
   fade: "柔和叠化",
   fadewhite: "闪白卡点",
+  fadeblack: "闪黑电影",
   wipeleft: "左滑切镜",
+  slideup: "上滑推入",
+  circleopen: "圆形聚焦",
+  dissolve: "颗粒溶解",
+  zoomin: "变焦推进",
   none: "硬切",
 };
 
@@ -22,6 +34,9 @@ const BGM_LABELS: Record<string, string> = {
   upbeat_pop: "轻快卡点",
   chill_lofi: "舒缓氛围",
   tech_pulse: "科技脉冲",
+  cinematic_epic: "史诗大片",
+  funky_groove: "律动 Funk",
+  warm_acoustic: "温暖原声",
   none: "无BGM",
 };
 
@@ -41,8 +56,8 @@ export function RecipesView({
   const [removeSilence, setRemoveSilence] = useState(true);
   const [hookSeconds, setHookSeconds] = useState(3.0);
   const [maxDuration, setMaxDuration] = useState(18.0);
-  const [transition, setTransition] = useState<"none" | "fade" | "fadewhite" | "wipeleft">("fade");
-  const [bgmPreset, setBgmPreset] = useState<"none" | "upbeat_pop" | "chill_lofi" | "tech_pulse">("upbeat_pop");
+  const [transition, setTransition] = useState<TransitionType>("fade");
+  const [bgmPreset, setBgmPreset] = useState<BgmPresetType>("upbeat_pop");
   const [overlayStyle, setOverlayStyle] = useState<OverlayStyleType>("douyin_neon");
   const [tags, setTags] = useState("爆款复用, 自动剪辑");
   const [saving, setSaving] = useState(false);
@@ -279,12 +294,17 @@ export function RecipesView({
             <label className="mb-1 block text-xs text-slate-400">转场</label>
             <select
               value={transition}
-              onChange={(e) => setTransition(e.target.value as "none" | "fade" | "fadewhite" | "wipeleft")}
+              onChange={(e) => setTransition(e.target.value as TransitionType)}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
             >
               <option value="fade">柔和叠化</option>
               <option value="fadewhite">闪白卡点</option>
+              <option value="fadeblack">闪黑电影</option>
               <option value="wipeleft">左滑切镜</option>
+              <option value="slideup">上滑推入</option>
+              <option value="circleopen">圆形聚焦</option>
+              <option value="dissolve">颗粒溶解</option>
+              <option value="zoomin">变焦推进</option>
               <option value="none">硬切</option>
             </select>
           </div>
@@ -292,12 +312,15 @@ export function RecipesView({
             <label className="mb-1 block text-xs text-slate-400">配乐 BGM</label>
             <select
               value={bgmPreset}
-              onChange={(e) => setBgmPreset(e.target.value as "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse")}
+              onChange={(e) => setBgmPreset(e.target.value as BgmPresetType)}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
             >
               <option value="upbeat_pop">轻快卡点</option>
               <option value="chill_lofi">舒缓氛围</option>
               <option value="tech_pulse">科技脉冲</option>
+              <option value="cinematic_epic">史诗大片</option>
+              <option value="funky_groove">律动 Funk</option>
+              <option value="warm_acoustic">温暖原声</option>
               <option value="none">无 BGM</option>
             </select>
           </div>
@@ -310,7 +333,10 @@ export function RecipesView({
             >
               <option value="douyin_neon">抖音霓虹</option>
               <option value="xhs_editorial">小红书杂志</option>
+              <option value="variety_pop">综艺爆款</option>
+              <option value="cyber_glitch">赛博紫电</option>
               <option value="minimal_gold">极简黑金</option>
+              <option value="cinema_sub">电影底条</option>
               <option value="none">无花字</option>
             </select>
           </div>

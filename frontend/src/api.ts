@@ -2,6 +2,7 @@ import type {
   AIDirectorPlan,
   AISettings,
   AspectRatioType,
+  BgmPresetType,
   DashboardData,
   EditClipSegment,
   EditJobItem,
@@ -12,6 +13,7 @@ import type {
   RecipeItem,
   SmartPlansResponse,
   SystemStatus,
+  TransitionType,
   VideoAnalysisResult,
   VideoItem,
   WatchKeywordItem,
@@ -122,8 +124,8 @@ export const api = {
     remove_silence: boolean;
     hook_seconds: number;
     max_duration: number;
-    transition?: "none" | "fade" | "fadewhite" | "wipeleft";
-    bgm_preset?: "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse";
+    transition?: TransitionType;
+    bgm_preset?: BgmPresetType;
     overlay_style?: OverlayStyleType;
     tags: string[];
   }) =>
@@ -144,8 +146,8 @@ export const api = {
       remove_silence: boolean;
       hook_seconds: number;
       max_duration: number;
-      transition?: "none" | "fade" | "fadewhite" | "wipeleft";
-      bgm_preset?: "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse";
+      transition?: TransitionType;
+      bgm_preset?: BgmPresetType;
       overlay_style?: OverlayStyleType;
       tags: string[];
     }

@@ -51,6 +51,8 @@ from app.models import (
 from app.services.ai_director_service import plan_ai_director_edit
 from app.services.analyzer_service import analyze_video
 from app.services.ffmpeg_service import (
+    VALID_BGM_PRESETS,
+    VALID_TRANSITIONS,
     detect_scene_cuts,
     detect_silences,
     ensure_builtin_bgm,
@@ -1136,7 +1138,7 @@ def run_dual_platform_export(req: DualPlatformExportRequest) -> list[dict[str, A
 
 @app.get("/api/edit/bgm/{preset}")
 def preview_builtin_bgm(preset: str):
-    if preset not in ("upbeat_pop", "chill_lofi", "tech_pulse"):
+    if preset not in VALID_BGM_PRESETS:
         raise HTTPException(status_code=404, detail="未知 BGM 预设")
     path = ensure_builtin_bgm(BGM_DIR, preset)
     if not path or not path.exists():
@@ -1169,9 +1171,17 @@ async def run_multi_clip_auto_edit(
         target_platform = "douyin"
     if aspect_ratio not in ("original", "9:16", "3:4", "16:9"):
         aspect_ratio = "9:16"
-    if overlay_style not in ("none", "douyin_neon", "xhs_editorial", "minimal_gold"):
+    if overlay_style not in (
+        "none",
+        "douyin_neon",
+        "xhs_editorial",
+        "minimal_gold",
+        "cyber_glitch",
+        "variety_pop",
+        "cinema_sub",
+    ):
         overlay_style = "none"
-    if transition not in ("none", "fade", "fadewhite", "wipeleft"):
+    if transition not in VALID_TRANSITIONS:
         transition = "fade"
     if bgm_mode not in ("duck", "music_only"):
         bgm_mode = "duck"
@@ -1197,7 +1207,7 @@ async def run_multi_clip_auto_edit(
                 with temp_bgm_path.open("wb") as bf:
                     shutil.copyfileobj(bgm_file.file, bf)
                 resolved_bgm = temp_bgm_path
-        elif bgm_preset in ("upbeat_pop", "chill_lofi", "tech_pulse"):
+        elif bgm_preset in VALID_BGM_PRESETS:
             resolved_bgm = ensure_builtin_bgm(BGM_DIR, bgm_preset)
 
         job_id = f"job-{uuid.uuid4().hex[:10]}"

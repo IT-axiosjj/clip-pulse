@@ -1,6 +1,31 @@
 export type PlatformType = "douyin" | "xiaohongshu";
 export type AspectRatioType = "original" | "9:16" | "3:4" | "16:9";
-export type OverlayStyleType = "none" | "douyin_neon" | "xhs_editorial" | "minimal_gold";
+export type OverlayStyleType =
+  | "none"
+  | "douyin_neon"
+  | "xhs_editorial"
+  | "minimal_gold"
+  | "cyber_glitch"
+  | "variety_pop"
+  | "cinema_sub";
+export type TransitionType =
+  | "none"
+  | "fade"
+  | "fadewhite"
+  | "fadeblack"
+  | "wipeleft"
+  | "slideup"
+  | "circleopen"
+  | "dissolve"
+  | "zoomin";
+export type BgmPresetType =
+  | "none"
+  | "upbeat_pop"
+  | "chill_lofi"
+  | "tech_pulse"
+  | "cinematic_epic"
+  | "funky_groove"
+  | "warm_acoustic";
 
 export interface VideoMetrics {
   likes: number;
@@ -73,8 +98,8 @@ export interface RecipeItem {
   remove_silence: boolean;
   hook_seconds: number;
   max_duration: number;
-  transition?: "none" | "fade" | "fadewhite" | "wipeleft";
-  bgm_preset?: "none" | "upbeat_pop" | "chill_lofi" | "tech_pulse";
+  transition?: TransitionType;
+  bgm_preset?: BgmPresetType;
   overlay_style?: OverlayStyleType;
   tags: string[];
   is_builtin: boolean;

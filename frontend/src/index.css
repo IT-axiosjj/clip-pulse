@@ -149,3 +149,51 @@ html.light textarea {
 html.light ::-webkit-scrollbar-track {
   background: rgba(226, 232, 240, 0.7);
 }
+
+/* Live transition preview animations for ProStudio stage */
+@keyframes tr-fade {
+  0% { opacity: 1; }
+  45% { opacity: 0.15; }
+  100% { opacity: 1; }
+}
+@keyframes tr-flash-white {
+  0% { opacity: 0; }
+  35% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+@keyframes tr-flash-black {
+  0% { opacity: 0; }
+  35% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+@keyframes tr-wipe-left {
+  0% { transform: translateX(0); opacity: 1; }
+  45% { transform: translateX(-28%); opacity: 0.35; }
+  50% { transform: translateX(28%); opacity: 0.35; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+@keyframes tr-slide-up {
+  0% { transform: translateY(0); opacity: 1; }
+  45% { transform: translateY(-24%); opacity: 0.35; }
+  50% { transform: translateY(24%); opacity: 0.35; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes tr-zoom-in {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.18); filter: blur(2px); }
+  100% { transform: scale(1); filter: blur(0); }
+}
+@keyframes tr-circle-open {
+  0% { clip-path: circle(85% at 50% 50%); }
+  45% { clip-path: circle(12% at 50% 50%); }
+  100% { clip-path: circle(85% at 50% 50%); }
+}
+
+.anim-tr-fade { animation: tr-fade 0.75s ease-in-out; }
+.anim-tr-wipeleft { animation: tr-wipe-left 0.75s ease-in-out; }
+.anim-tr-slideup { animation: tr-slide-up 0.75s ease-in-out; }
+.anim-tr-zoomin { animation: tr-zoom-in 0.75s ease-in-out; }
+.anim-tr-circleopen { animation: tr-circle-open 0.75s ease-in-out; }
+.anim-tr-dissolve { animation: tr-fade 0.75s steps(6, end); }
+.anim-flash-white { animation: tr-flash-white 0.75s ease-out; }
+.anim-flash-black { animation: tr-flash-black 0.75s ease-out; }
