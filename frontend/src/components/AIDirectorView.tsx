@@ -329,7 +329,7 @@ export function AIDirectorView({ jobs, onJobCreated }: AIDirectorViewProps) {
           </div>
         </div>
 
-        <div className="studio-canvas-dark flex flex-1 flex-col items-center justify-center p-5">
+        <div className="flex flex-1 flex-col items-center justify-center bg-slate-950/60 p-5">
           {resultJob?.output_url ? (
             <video
               key={resultJob.id}
@@ -340,11 +340,8 @@ export function AIDirectorView({ jobs, onJobCreated }: AIDirectorViewProps) {
             />
           ) : (
             <div className="py-24 text-center">
-              <Sparkles className="mx-auto mb-3 h-10 w-10 text-indigo-400/70" />
-              <div className="text-sm font-semibold text-white">等待生成 AI 成片</div>
-              <p className="mt-1.5 max-w-xs text-xs text-slate-400">
-                在左侧上传片段并点击「开始 AI 智能剪辑」，生成的成片会直接在此高清播放
-              </p>
+              <Sparkles className="mx-auto mb-3 h-9 w-9 text-indigo-400/70" />
+              <div className="text-sm font-semibold text-white">暂无成片</div>
             </div>
           )}
         </div>

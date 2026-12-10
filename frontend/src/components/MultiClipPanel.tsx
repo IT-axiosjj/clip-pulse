@@ -786,7 +786,7 @@ export function MultiClipPanel({
           </div>
 
           {/* Center Canvas */}
-          <div className="studio-canvas-dark flex flex-1 items-center justify-center rounded-2xl p-4">
+          <div className="flex flex-1 items-center justify-center rounded-2xl bg-slate-950/60 p-4">
             {stageMode === "output" && activeJob?.output_url ? (
               <video
                 key={activeJob.id}
@@ -798,7 +798,7 @@ export function MultiClipPanel({
             ) : (
               <div
                 key={transitionAnimKey}
-                className={`relative flex items-center justify-center overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950 shadow-2xl ${stageAspectClass} ${stageAnimClass}`}
+                className={`studio-canvas-dark relative flex items-center justify-center overflow-hidden rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950 shadow-2xl ${stageAspectClass} ${stageAnimClass}`}
               >
                 {activeClip ? (
                   <video
