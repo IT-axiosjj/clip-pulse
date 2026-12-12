@@ -177,6 +177,7 @@ async def _run_monid_call(
     provider: str,
     endpoint: str,
     input_payload: dict[str, Any],
+    max_wait: float = 90.0,
 ) -> dict[str, Any]:
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -188,7 +189,7 @@ async def _run_monid_call(
             f"{MONID_API_BASE}/v1/run",
             headers=headers,
             json={"provider": provider, "endpoint": endpoint, "input": input_payload},
-            timeout=60.0,
+            timeout=45.0,
         )
         j = r.json() if r.content else {}
         if not j or not j.get("runId"):
@@ -205,9 +206,9 @@ async def _run_monid_call(
 
         run_id = str(j["runId"])
         t0 = time.monotonic()
-        while j.get("status") not in ("COMPLETED", "FAILED") and (time.monotonic() - t0) < 120:
+        while j.get("status") not in ("COMPLETED", "FAILED") and (time.monotonic() - t0) < max_wait:
             await asyncio.sleep(1.5)
-            gr = await client.get(f"{MONID_API_BASE}/v1/runs/{run_id}", headers=headers, timeout=30.0)
+            gr = await client.get(f"{MONID_API_BASE}/v1/runs/{run_id}", headers=headers, timeout=25.0)
             gj = gr.json() if gr.content else {}
             if gj and gj.get("runId"):
                 j = gj
@@ -1115,7 +1116,10 @@ def _build_digest_for_llm(platforms_raw: dict[str, list[dict[str, Any]]], cfg: d
     return "\n".join(lines)[:6000]
 
 
-async def collect_from_monid(cfg: dict[str, Any]) -> dict[str, Any]:
+async def collect_from_monid(
+    cfg: dict[str, Any],
+    progress_cb: Optional[Any] = None,
+) -> dict[str, Any]:
     api_key = str(cfg.get("monid_api_key") or "").strip()
     if not api_key:
         raise ValueError("请先填写 Monid API Key 后再开始多平台采集")
@@ -1160,12 +1164,23 @@ async def collect_from_monid(cfg: dict[str, Any]) -> dict[str, Any]:
     }
     runs: list[dict[str, Any]] = []
     sem = asyncio.Semaphore(3)
+    est_total = len(jobs) + ((3 if kws else 0) + 3 if (deep and (kws or ch)) else 0)
+    done_count = 0
+
+    def _emit(label: str) -> None:
+        if progress_cb:
+            progress_cb(done_count, max(est_total, done_count), label, list(runs))
+
+    _emit("正在连接 Monid 多平台采集接口...")
 
     async with httpx.AsyncClient() as client:
         async def exec_call(label: str, provider: str, endpoint: str, inp: dict[str, Any], paid: bool) -> Any:
+            nonlocal done_count
             async with sem:
+                _emit(f"正在采集：{label}")
                 res = await _run_monid_call(client, api_key, provider, endpoint, inp)
                 if not res["ok"] and re.search(r"temporarily unavailable|timed out", str(res.get("error") or ""), re.I):
+                    _emit(f"暂时不可用，3 秒后重试：{label}")
                     await asyncio.sleep(3.0)
                     res = await _run_monid_call(client, api_key, provider, endpoint, inp)
                 runs.append({
@@ -1177,6 +1192,8 @@ async def collect_from_monid(cfg: dict[str, Any]) -> dict[str, Any]:
                     "cost": res["cost"],
                     "error": _zh_error(str(res.get("error") or "")) if not res["ok"] else "",
                 })
+                done_count += 1
+                _emit(f"已完成：{label}")
                 return res["output"] if res["ok"] else None
 
         def normalize(job: dict[str, Any], out: Any) -> None:
@@ -1435,12 +1452,12 @@ async def distill_topics_from_snapshot(
     monid_key = str(cfg.get("monid_api_key") or "").strip()
     if not raw_llm_items and monid_key and (use_monid_gemini or not ai_cfg.get("enabled")):
         async with httpx.AsyncClient() as client:
-            r1 = await _run_monid_call(client, monid_key, "mrscraper", "/gemini/ask", {"body": {"query": prompt}})
+            r1 = await _run_monid_call(client, monid_key, "mrscraper", "/gemini/ask", {"body": {"query": prompt}}, max_wait=40.0)
             ans = r1.get("output")
             txt = ans if isinstance(ans, str) else json.dumps(ans, ensure_ascii=False) if ans else ""
             raw_llm_items = _parse_json_array(txt)
             if not raw_llm_items:
-                r2 = await _run_monid_call(client, monid_key, "cloro", "/gemini/ask", {"body": {"prompt": prompt, "country": "US"}})
+                r2 = await _run_monid_call(client, monid_key, "cloro", "/gemini/ask", {"body": {"prompt": prompt, "country": "US"}}, max_wait=40.0)
                 ans2 = r2.get("output")
                 txt2 = ans2 if isinstance(ans2, str) else json.dumps(ans2, ensure_ascii=False) if ans2 else ""
                 raw_llm_items = _parse_json_array(txt2)

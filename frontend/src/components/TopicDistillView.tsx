@@ -1,29 +1,42 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ArrowUpRight,
+  AtSign,
+  CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   Film,
   Flame,
+  Hash,
   KeyRound,
   Layers,
   Loader2,
+  MessageCircle,
   MessageSquare,
+  Minus,
   Plus,
   RefreshCw,
   Scissors,
+  Search,
   SlidersHorizontal,
   Sparkles,
   TrendingUp,
+  Tv,
   Wallet,
   X,
+  Zap,
 } from "lucide-react";
 import { api } from "../api";
 import type {
   DistilledTopicItem,
   HotTrendItem,
+  TopicCollectJobStatus,
   TopicDistillConfig,
   TopicDistillSnapshot,
   TopicDraftResult,
@@ -38,14 +51,166 @@ type LeaderboardFilter = "all" | "rising" | "video" | "sponsor" | "undone";
 type SubTab = "leaderboard" | "wall" | "runs";
 type RawPlatformKey = "yt" | "tt" | "ch" | "rd" | "x" | "xhs" | "dy" | "cm";
 
-const PLATFORM_MATRIX: Array<{ key: string; short: string; label: string }> = [
-  { key: "x", short: "X", label: "X (Twitter)" },
-  { key: "yt", short: "Y", label: "YouTube" },
-  { key: "tt", short: "T", label: "TikTok" },
-  { key: "rd", short: "R", label: "Reddit" },
-  { key: "xhs", short: "小", label: "小红书" },
-  { key: "dy", short: "抖", label: "抖音" },
+const PLATFORM_MATRIX: Array<{ key: string; short: string; label: string; activeClass: string }> = [
+  { key: "x", short: "X", label: "X (Twitter)", activeClass: "bg-slate-700 text-white td-solid-badge" },
+  { key: "yt", short: "Y", label: "YouTube", activeClass: "bg-rose-500 text-white td-solid-badge" },
+  { key: "tt", short: "T", label: "TikTok", activeClass: "bg-cyan-500 text-white td-solid-badge" },
+  { key: "rd", short: "R", label: "Reddit", activeClass: "bg-orange-500 text-white td-solid-badge" },
+  { key: "xhs", short: "小", label: "小红书", activeClass: "bg-pink-500 text-white td-solid-badge" },
+  { key: "dy", short: "抖", label: "抖音", activeClass: "bg-indigo-600 text-white td-solid-badge" },
 ];
+
+const PLATFORM_CARD_ACCENT: Record<string, { bar: string; dot: string; badge: string }> = {
+  x: { bar: "from-slate-500 to-slate-400", dot: "bg-slate-400", badge: "X" },
+  yt: { bar: "from-rose-500 to-red-400", dot: "bg-rose-500", badge: "YT" },
+  tt: { bar: "from-cyan-500 to-teal-400", dot: "bg-cyan-500", badge: "TT" },
+  rd: { bar: "from-orange-500 to-amber-400", dot: "bg-orange-500", badge: "RD" },
+  xhs: { bar: "from-pink-500 to-rose-400", dot: "bg-pink-500", badge: "小" },
+  dy: { bar: "from-indigo-500 to-violet-400", dot: "bg-indigo-500", badge: "抖" },
+};
+
+const TIKTOK_RANGE_OPTIONS: Array<{ value: "this-week" | "this-month" | ""; label: string; hint: string }> = [
+  { value: "this-week", label: "TikTok 近一周", hint: "捕捉最新起量爆款" },
+  { value: "this-month", label: "TikTok 近一月", hint: "兼顾热度与样本量" },
+  { value: "", label: "TikTok 不限时间", hint: "全周期高播素材" },
+];
+
+function ModernSelect<T extends string>({
+  value,
+  options,
+  onChange,
+  icon,
+}: {
+  value: T;
+  options: Array<{ value: T; label: string; hint?: string }>;
+  onChange: (next: T) => void;
+  icon?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutside(e: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
+
+  const current = options.find((o) => o.value === value) ?? options[0];
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        data-open={open ? "true" : "false"}
+        onClick={() => setOpen((v) => !v)}
+        className="td-select-trigger min-w-[152px]"
+      >
+        <span className="inline-flex items-center gap-2 truncate">
+          {icon && <span className="text-indigo-400">{icon}</span>}
+          <span>{current?.label}</span>
+        </span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${
+            open ? "rotate-180 text-indigo-400" : ""
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div className="td-select-menu min-w-[205px]">
+          {options.map((opt) => {
+            const active = opt.value === value;
+            return (
+              <button
+                key={opt.value || "__all__"}
+                type="button"
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition ${
+                  active
+                    ? "bg-indigo-500/15 text-indigo-300"
+                    : "text-slate-300 hover:bg-slate-800/70 hover:text-white"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold">{opt.label}</div>
+                  {opt.hint && <div className="mt-0.5 text-[10px] text-slate-400">{opt.hint}</div>}
+                </div>
+                {active && <Check className="h-3.5 w-3.5 shrink-0 text-indigo-400" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuotaStepper({
+  label,
+  unit,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  unit?: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (next: number) => void;
+}) {
+  const clamp = (n: number) => Math.max(min, Math.min(max, n));
+  return (
+    <div className="td-stepper">
+      <span className="text-[11px] font-medium text-slate-400">{label}</span>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          disabled={value <= min}
+          onClick={() => onChange(clamp(value - 1))}
+          className="td-stepper-btn"
+          aria-label={`减少${label}`}
+        >
+          <Minus className="h-3 w-3" />
+        </button>
+        <input
+          type="number"
+          min={min}
+          max={max}
+          value={value}
+          onChange={(e) => onChange(clamp(Number(e.target.value) || 0))}
+          className="td-input-bare td-number-clean !w-6 text-center font-bold tabular-nums text-indigo-300"
+        />
+        <button
+          type="button"
+          disabled={value >= max}
+          onClick={() => onChange(clamp(value + 1))}
+          className="td-stepper-btn"
+          aria-label={`增加${label}`}
+        >
+          <Plus className="h-3 w-3" />
+        </button>
+      </div>
+      {unit && <span className="pr-0.5 text-[11px] text-slate-400">{unit}</span>}
+    </div>
+  );
+}
 
 const RAW_PLATFORM_META: Record<RawPlatformKey, { name: string; metricLabel: string; color: string }> = {
   yt: { name: "YouTube", metricLabel: "播放", color: "bg-rose-500" },
@@ -95,6 +260,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
   const [snapshot, setSnapshot] = useState<TopicDistillSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [collecting, setCollecting] = useState(false);
+  const [collectProgress, setCollectProgress] = useState<TopicCollectJobStatus | null>(null);
   const [distilling, setDistilling] = useState(false);
   const [savingCfg, setSavingCfg] = useState(false);
   const [checkingBal, setCheckingBal] = useState(false);
@@ -103,6 +269,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
   const [toast, setToast] = useState("");
 
   const [showConfigDrawer, setShowConfigDrawer] = useState(false);
+  const [showApiKey, setShowApiKey] = useState(false);
   const [subTab, setSubTab] = useState<SubTab>("leaderboard");
   const [filter, setFilter] = useState<LeaderboardFilter>("all");
   const [selectedTopicId, setSelectedTopicId] = useState<string>("");
@@ -225,7 +392,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
   }
 
   async function handleCollect() {
-    if (!config) return;
+    if (!config || collecting) return;
     const updated: TopicDistillConfig = {
       ...config,
       track_keywords: splitTags(kwText),
@@ -235,20 +402,43 @@ export function TopicDistillView({ onSendToStudio }: Props) {
     };
     if (!updated.monid_api_key.trim()) {
       setShowConfigDrawer(true);
-      setErrorMsg("请先在下方配置面板中填写 Monid API Key，或点击「加载示例」体验完整工作台。");
+      setErrorMsg("请先在下方配置面板中填写 Monid API Key，或点击「示例数据」体验完整工作台。");
       return;
     }
     setCollecting(true);
     setErrorMsg("");
     try {
-      const snap = await api.collectTopics(updated);
+      const started = await api.startCollectTopics(updated);
       setConfig(updated);
-      setPlanEst(snap.plan_estimate);
-      setSnapshot(snap);
-      if (snap.topics.length > 0) setSelectedTopicId(snap.topics[0].id);
-      showToast(`采集完成：共获取 ${snap.stats.total_items} 条跨平台数据`);
+      setCollectProgress(started);
+
+      const jobId = started.job_id;
+      const deadline = Date.now() + 240_000;
+      let latest = started;
+      while (latest.status === "running" && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        latest = await api.getCollectStatus(jobId);
+        setCollectProgress(latest);
+      }
+
+      if (latest.status === "completed" && latest.snapshot) {
+        const snap = latest.snapshot;
+        setPlanEst(snap.plan_estimate);
+        setSnapshot(snap);
+        if (snap.topics.length > 0) setSelectedTopicId(snap.topics[0].id);
+        showToast(`采集完成：共获取 ${snap.stats.total_items} 条跨平台数据`);
+        setShowConfigDrawer(false);
+      } else if (latest.status === "failed") {
+        setErrorMsg(latest.error || "多平台采集失败，请检查 Monid Key 或网络后重试");
+      } else {
+        setErrorMsg("采集任务仍在后台执行，请稍后刷新查看结果");
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "多平台采集失败");
+      setErrorMsg(
+        err instanceof Error
+          ? `${err.message}（若刚更新代码，请确认 ClipPulse 后端已重启）`
+          : "多平台采集失败"
+      );
     } finally {
       setCollecting(false);
     }
@@ -367,7 +557,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
   if (loading || !config || !snapshot) {
     return (
       <div className="flex h-96 items-center justify-center text-slate-400">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-amber-400" />
+        <Loader2 className="mr-2 h-5 w-5 animate-spin text-indigo-400" />
         正在加载今日爆款选题工作台...
       </div>
     );
@@ -378,55 +568,81 @@ export function TopicDistillView({ onSendToStudio }: Props) {
   return (
     <div className="space-y-5">
       {/* Top Header & Platform Status Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-xl font-bold tracking-tight text-white">今日爆款选题</h1>
-          <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-2 xl:flex-nowrap">
+        <div className="flex min-w-0 items-center gap-2 overflow-x-auto">
+          <h1 className="shrink-0 whitespace-nowrap text-xl font-extrabold tracking-tight text-white">今日爆款选题</h1>
+          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-indigo-300">
+            <CalendarClock className="h-3 w-3 opacity-80" />
             {snapshot.version_label}
           </span>
           {snapshot.is_sample && (
-            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
-              示例数据 · 接入 Monid Key 即可拉取实时榜单
+            <span
+              title="接入 Monid Key 即可拉取实时榜单"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-300"
+            >
+              <Sparkles className="h-3 w-3" />
+              示例模式
             </span>
           )}
-          <div className="hidden flex-wrap items-center gap-1.5 xl:flex">
+          <div className="hidden shrink-0 items-center gap-1 xl:flex">
             {snapshot.platform_cards.map((p) => (
-              <span
+              <button
                 key={p.key}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/80 px-2.5 py-0.5 text-[11px] text-slate-300"
+                type="button"
+                onClick={() => {
+                  if (p.connected) {
+                    setRawPlatform(p.key);
+                    setSubTab("wall");
+                  } else {
+                    setShowConfigDrawer(true);
+                  }
+                }}
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium transition hover:-translate-y-px ${
+                  p.connected
+                    ? p.badge_tone === "free"
+                      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+                      : "border-cyan-500/25 bg-cyan-500/10 text-cyan-300"
+                    : "border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     p.connected
                       ? p.badge_tone === "free"
-                        ? "bg-emerald-400"
-                        : "bg-amber-400"
-                      : "bg-slate-500"
+                        ? "td-dot-live bg-emerald-400"
+                        : "bg-cyan-400"
+                      : "bg-slate-500/60"
                   }`}
                 />
-                {p.name} {p.connected ? (p.badge_tone === "free" ? "免费" : "已接") : "未接"}
-              </span>
+                <span>{p.name}</span>
+                <span className="opacity-75">
+                  {p.connected ? (p.badge_tone === "free" ? "免费" : "已接") : "未接"}
+                </span>
+              </button>
             ))}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => setShowConfigDrawer((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition active:scale-[0.98] ${
               showConfigDrawer
-                ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
-                : "border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-300 shadow-sm shadow-indigo-500/10"
+                : "border-slate-700/80 bg-slate-900/90 text-slate-300 hover:border-indigo-500/40 hover:bg-slate-800"
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
             Monid 采集配置
+            <ChevronDown
+              className={`h-3 w-3 transition-transform duration-200 ${showConfigDrawer ? "rotate-180" : ""}`}
+            />
           </button>
           <button
             type="button"
             onClick={handleLoadSample}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 active:scale-[0.98]"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             示例数据
@@ -434,7 +650,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
           <button
             type="button"
             onClick={handleCopyMarkdown}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 active:scale-[0.98]"
           >
             <Copy className="h-3.5 w-3.5" />
             复制 Markdown
@@ -442,7 +658,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
           <button
             type="button"
             onClick={handleDownloadJson}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:bg-slate-800 active:scale-[0.98]"
           >
             <Download className="h-3.5 w-3.5" />
             导出 JSON
@@ -451,162 +667,270 @@ export function TopicDistillView({ onSendToStudio }: Props) {
       </div>
 
       {toast && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-300">
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs font-medium text-emerald-300 shadow-sm">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           {toast}
         </div>
       )}
 
       {errorMsg && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs font-medium text-rose-300 shadow-sm">
           <span>{errorMsg}</span>
-          <button type="button" onClick={() => setErrorMsg("")} className="rounded p-0.5 hover:bg-rose-500/20">
+          <button type="button" onClick={() => setErrorMsg("")} className="rounded-lg p-1 hover:bg-rose-500/20">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
+      {/* Live Collection Progress Bar & Real-time Call Log */}
+      {collectProgress && (collecting || collectProgress.status === "running") && (
+        <div className="td-drawer space-y-2.5 rounded-2xl p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-white">
+              <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+              <span>{collectProgress.current_label}</span>
+            </div>
+            <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-300">
+              {collectProgress.done} / {Math.max(collectProgress.total, 1)}
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-400 transition-all duration-300"
+              style={{
+                width: `${Math.max(
+                  5,
+                  Math.min(100, Math.round((collectProgress.done / Math.max(collectProgress.total, 1)) * 100))
+                )}%`,
+              }}
+            />
+          </div>
+          {collectProgress.runs.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {collectProgress.runs.slice(-6).map((r, i) => (
+                <span
+                  key={i}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                    r.ok
+                      ? "bg-emerald-500/15 text-emerald-300"
+                      : "bg-rose-500/15 text-rose-300"
+                  }`}
+                >
+                  {r.ok ? "✓" : "✗"} {r.label}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Collapsible Monid & Multi-Platform Collection Drawer */}
       {showConfigDrawer && (
-        <div className="rounded-2xl border border-amber-500/30 bg-slate-900/90 p-5 shadow-lg">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-                <KeyRound className="h-4 w-4 text-amber-400" />
-                Monid 多平台数据采集配置（参照 viral-topic-distill）
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                YouTube / TikTok / Reddit 走 Monid 免费接口（每小时 50 次）；X / 小红书 / 抖音按次付费，留空则不调用。Key 仅保存在本地 SQLite。
-              </p>
+        <div className="td-drawer rounded-2xl p-5">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-slate-800/80 pb-3.5">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 text-white shadow-md shadow-indigo-500/20">
+                <KeyRound className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold text-white">Monid 多平台数据采集配置</h2>
+                  <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-300">
+                    viral-topic-distill
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-400">
+                  YouTube / TikTok / Reddit 走 Monid 免费接口（每小时 50 次）；X / 小红书 / 抖音按次付费，留空则不调用。Key 仅保存在本地 SQLite。
+                </p>
+              </div>
             </div>
             <a
               href="https://app.monid.ai/access/api-keys"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs text-amber-400 hover:underline"
+              className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
             >
-              获取 Monid Key <ExternalLink className="h-3 w-3" />
+              获取 Monid Key
+              <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
           </div>
 
           <div className="grid gap-4 md:grid-cols-3">
+            {/* API Key + Balance */}
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Monid API Key</label>
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  value={config.monid_api_key}
-                  onChange={(e) => setConfig({ ...config, monid_api_key: e.target.value })}
-                  placeholder="monid_live_..."
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
-                />
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-semibold tracking-wide text-slate-300">
+                  Monid API Key
+                </label>
+                {balanceMsg && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    <Wallet className="h-2.5 w-2.5" />
+                    {balanceMsg}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="td-field flex-1">
+                  <KeyRound className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <input
+                    type={showApiKey ? "text" : "password"}
+                    value={config.monid_api_key}
+                    onChange={(e) => setConfig({ ...config, monid_api_key: e.target.value })}
+                    placeholder="monid_live_..."
+                    className="td-input-bare font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowApiKey((v) => !v)}
+                    className="rounded-md p-1 text-slate-400 transition hover:text-indigo-400"
+                    title={showApiKey ? "隐藏 Key" : "显示 Key"}
+                  >
+                    {showApiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={handleCheckBalance}
                   disabled={checkingBal}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs text-slate-200 hover:bg-slate-700"
+                  className="inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-800/80 px-3 text-xs font-semibold text-slate-200 transition hover:border-indigo-500/40 hover:bg-slate-700 active:scale-[0.98]"
                 >
-                  {checkingBal ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wallet className="h-3.5 w-3.5" />}
+                  {checkingBal ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wallet className="h-3.5 w-3.5 text-indigo-400" />}
                   查余额
                 </button>
               </div>
-              {balanceMsg && <div className="text-[11px] text-amber-300">{balanceMsg}</div>}
             </div>
 
+            {/* Free Track Keywords */}
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">
-                赛道关键词（免费 · YouTube + TikTok）
-              </label>
-              <input
-                type="text"
-                value={kwText}
-                onChange={(e) => setKwText(e.target.value)}
-                placeholder="AI video, AI agent, Qwen4"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">YouTube 对标频道</label>
-                <input
-                  type="text"
-                  value={config.youtube_channel}
-                  onChange={(e) => setConfig({ ...config, youtube_channel: e.target.value })}
-                  placeholder="@TheoreticallyMedia"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Reddit 社区</label>
-                <input
-                  type="text"
-                  value={rdText}
-                  onChange={(e) => setRdText(e.target.value)}
-                  placeholder="aivideo, LocalLLaMA"
-                  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">
-                小红书关键词 <span className="text-amber-400">（约 $0.01/个 · 可留空）</span>
-              </label>
-              <input
-                type="text"
-                value={xhsText}
-                onChange={(e) => setXhsText(e.target.value)}
-                placeholder="AI视频教程"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">
-                抖音关键词 <span className="text-amber-400">（$0.01/个 · 可留空）</span>
-              </label>
-              <input
-                type="text"
-                value={dyText}
-                onChange={(e) => setDyText(e.target.value)}
-                placeholder="AI剪辑工作流"
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex items-end justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <select
-                  value={config.tiktok_range}
-                  onChange={(e) =>
-                    setConfig({
-                      ...config,
-                      tiktok_range: e.target.value as "this-week" | "this-month" | "",
-                    })
-                  }
-                  className="rounded-xl border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white"
-                >
-                  <option value="this-week">TikTok 近一周</option>
-                  <option value="this-month">TikTok 近一月</option>
-                  <option value="">TikTok 不限</option>
-                </select>
-                <label className="flex items-center gap-1.5 text-xs text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={config.deep_read}
-                    onChange={(e) => setConfig({ ...config, deep_read: e.target.checked })}
-                    className="rounded accent-amber-500"
-                  />
-                  读字幕与热评
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-semibold tracking-wide text-slate-300">
+                  赛道关键词
                 </label>
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  免费 · YT + TikTok
+                </span>
               </div>
-              <div className="flex gap-2">
+              <div className="td-field">
+                <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <input
+                  type="text"
+                  value={kwText}
+                  onChange={(e) => setKwText(e.target.value)}
+                  placeholder="AI video, AI agent, 娱乐搞笑"
+                  className="td-input-bare"
+                />
+              </div>
+            </div>
+
+            {/* YouTube Channel + Reddit */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold tracking-wide text-slate-300">
+                  YouTube 对标频道
+                </label>
+                <div className="td-field">
+                  <Tv className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                  <input
+                    type="text"
+                    value={config.youtube_channel}
+                    onChange={(e) => setConfig({ ...config, youtube_channel: e.target.value })}
+                    placeholder="@TheoreticallyMedia"
+                    className="td-input-bare"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold tracking-wide text-slate-300">
+                  Reddit 社区
+                </label>
+                <div className="td-field">
+                  <MessageCircle className="h-3.5 w-3.5 shrink-0 text-orange-400" />
+                  <input
+                    type="text"
+                    value={rdText}
+                    onChange={(e) => setRdText(e.target.value)}
+                    placeholder="aivideo, LocalLLaMA"
+                    className="td-input-bare"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* XHS Keywords */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-semibold tracking-wide text-slate-300">
+                  小红书关键词
+                </label>
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                  约 $0.01/个 · 可留空
+                </span>
+              </div>
+              <div className="td-field">
+                <Hash className="h-3.5 w-3.5 shrink-0 text-pink-400" />
+                <input
+                  type="text"
+                  value={xhsText}
+                  onChange={(e) => setXhsText(e.target.value)}
+                  placeholder="AI视频教程"
+                  className="td-input-bare"
+                />
+              </div>
+            </div>
+
+            {/* Douyin Keywords */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-semibold tracking-wide text-slate-300">
+                  抖音关键词
+                </label>
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                  $0.01/个 · 可留空
+                </span>
+              </div>
+              <div className="td-field">
+                <Zap className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                <input
+                  type="text"
+                  value={dyText}
+                  onChange={(e) => setDyText(e.target.value)}
+                  placeholder="AI剪辑工作流"
+                  className="td-input-bare"
+                />
+              </div>
+            </div>
+
+            {/* Dropdown + Switch + Action Buttons */}
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <ModernSelect
+                  value={config.tiktok_range}
+                  options={TIKTOK_RANGE_OPTIONS}
+                  onChange={(val) => setConfig({ ...config, tiktok_range: val })}
+                  icon={<CalendarClock className="h-3.5 w-3.5" />}
+                />
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={config.deep_read}
+                  onClick={() => setConfig({ ...config, deep_read: !config.deep_read })}
+                  className="inline-flex h-[38px] items-center gap-2 rounded-xl border border-slate-700/60 bg-slate-900/40 px-2.5 text-xs font-medium text-slate-300 transition hover:border-indigo-500/40"
+                >
+                  <span
+                    className="td-switch-track"
+                    data-checked={config.deep_read ? "true" : "false"}
+                  >
+                    <span className="td-switch-thumb" />
+                  </span>
+                  <span>读字幕与热评</span>
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleSaveDrawerConfig}
                   disabled={savingCfg}
-                  className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                  className="h-[38px] rounded-xl border border-slate-700/80 bg-slate-800/80 px-3.5 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700 active:scale-[0.98]"
                 >
                   保存
                 </button>
@@ -614,7 +938,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                   type="button"
                   onClick={handleCollect}
                   disabled={collecting}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md hover:from-amber-400 hover:to-orange-500 disabled:opacity-60"
+                  className="inline-flex h-[38px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 px-4 text-xs font-semibold text-white shadow-md shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-cyan-500 active:scale-[0.98] disabled:opacity-60"
                 >
                   {collecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                   {collecting ? "采集中..." : "开始多平台搜集"}
@@ -625,19 +949,23 @@ export function TopicDistillView({ onSendToStudio }: Props) {
         </div>
       )}
 
-      {/* Positioning + Benchmark Accounts + Output Quota + Primary CTA Bar (Matches Screenshot) */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/75 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Positioning + Benchmark Accounts + Output Quota + Primary CTA Bar */}
+      <div className="td-surface rounded-2xl p-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           {/* 我的定位 */}
-          <div className="min-w-[200px] flex-1">
-            <div className="mb-1.5 text-[11px] font-medium text-slate-400">我的定位</div>
+          <div className="min-w-[190px] flex-1">
+            <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
+              <Hash className="h-3 w-3 text-indigo-400" />
+              我的定位
+            </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {config.positioning_tags.map((tag) => (
                 <span
                   key={tag}
-                  className="group inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200"
+                  className="td-chip-indigo group inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition"
                 >
-                  {tag}
+                  <span className="opacity-60">#</span>
+                  <span>{tag}</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -649,7 +977,8 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                         true
                       )
                     }
-                    className="opacity-50 hover:text-rose-400 hover:opacity-100"
+                    className="ml-0.5 rounded-full p-0.5 opacity-60 transition hover:bg-rose-500/20 hover:text-rose-400 hover:opacity-100"
+                    title="移除定位"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -666,39 +995,56 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                     setNewPosTag("");
                     setAddingPos(false);
                   }}
-                  className="inline-flex items-center gap-1"
+                  className="td-field !min-h-[28px] !rounded-full !px-2.5"
                 >
+                  <Hash className="h-3 w-3 shrink-0 text-indigo-400" />
                   <input
                     autoFocus
                     value={newPosTag}
                     onChange={(e) => setNewPosTag(e.target.value)}
-                    onBlur={() => setAddingPos(false)}
-                    placeholder="输入定位..."
-                    className="w-24 rounded-lg border border-amber-500/50 bg-slate-950 px-2 py-0.5 text-xs text-white focus:outline-none"
+                    onBlur={() => {
+                      const v = newPosTag.trim();
+                      if (v && !config.positioning_tags.includes(v)) {
+                        persistConfig({ ...config, positioning_tags: [...config.positioning_tags, v] }, true);
+                      }
+                      setNewPosTag("");
+                      setAddingPos(false);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setNewPosTag("");
+                        setAddingPos(false);
+                      }
+                    }}
+                    placeholder="输入后回车..."
+                    className="td-input-bare !w-24 !text-xs"
                   />
                 </form>
               ) : (
                 <button
                   type="button"
                   onClick={() => setAddingPos(true)}
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-dashed border-slate-700 px-2 py-1 text-[11px] text-slate-400 hover:border-amber-500/50 hover:text-amber-300"
+                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-700/80 px-2.5 py-1 text-[11px] font-medium text-slate-400 transition hover:border-indigo-400/70 hover:bg-indigo-500/10 hover:text-indigo-300"
                 >
-                  <Plus className="h-3 w-3" /> 添加
+                  <Plus className="h-3 w-3" /> 添加定位
                 </button>
               )}
             </div>
           </div>
 
           {/* 对标账号 */}
-          <div className="min-w-[200px] flex-1">
-            <div className="mb-1.5 text-[11px] font-medium text-slate-400">对标账号（X）</div>
+          <div className="min-w-[190px] flex-1">
+            <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
+              <AtSign className="h-3 w-3 text-cyan-400" />
+              对标账号（X）
+            </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {config.benchmark_accounts.map((acc) => (
                 <span
                   key={acc}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200"
+                  className="td-chip-cyan inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition"
                 >
-                  {acc.startsWith("@") ? acc : `@${acc}`}
+                  <span>{acc.startsWith("@") ? acc : `@${acc}`}</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -710,7 +1056,8 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                         true
                       )
                     }
-                    className="opacity-50 hover:text-rose-400 hover:opacity-100"
+                    className="ml-0.5 rounded-full p-0.5 opacity-60 transition hover:bg-rose-500/20 hover:text-rose-400 hover:opacity-100"
+                    title="移除账号"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -730,88 +1077,103 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                     setNewBenchAcc("");
                     setAddingBench(false);
                   }}
+                  className="td-field !min-h-[28px] !rounded-full !px-2.5"
                 >
+                  <AtSign className="h-3 w-3 shrink-0 text-cyan-400" />
                   <input
                     autoFocus
                     value={newBenchAcc}
                     onChange={(e) => setNewBenchAcc(e.target.value)}
-                    onBlur={() => setAddingBench(false)}
-                    placeholder="@handle"
-                    className="w-24 rounded-lg border border-amber-500/50 bg-slate-950 px-2 py-0.5 text-xs text-white focus:outline-none"
+                    onBlur={() => {
+                      const v = newBenchAcc.trim();
+                      if (v) {
+                        const norm = v.startsWith("@") ? v : `@${v}`;
+                        if (!config.benchmark_accounts.includes(norm)) {
+                          persistConfig({ ...config, benchmark_accounts: [...config.benchmark_accounts, norm] }, true);
+                        }
+                      }
+                      setNewBenchAcc("");
+                      setAddingBench(false);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setNewBenchAcc("");
+                        setAddingBench(false);
+                      }
+                    }}
+                    placeholder="handle"
+                    className="td-input-bare !w-24 !text-xs"
                   />
                 </form>
               ) : (
                 <button
                   type="button"
                   onClick={() => setAddingBench(true)}
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-dashed border-slate-700 px-2 py-1 text-[11px] text-slate-400 hover:border-amber-500/50 hover:text-amber-300"
+                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-700/80 px-2.5 py-1 text-[11px] font-medium text-slate-400 transition hover:border-cyan-400/70 hover:bg-cyan-500/10 hover:text-cyan-300"
                 >
-                  <Plus className="h-3 w-3" /> 添加
+                  <Plus className="h-3 w-3" /> 添加账号
                 </button>
               )}
             </div>
           </div>
 
-          {/* 这次要出 */}
+          {/* 这次要出 (Modern Steppers) */}
           <div>
-            <div className="mb-1.5 text-[11px] font-medium text-slate-400">这次要出</div>
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1 text-slate-200">
-                小号
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={config.quota_short_posts}
-                  onChange={(e) =>
-                    persistConfig({ ...config, quota_short_posts: Number(e.target.value) || 0 }, true)
-                  }
-                  className="w-8 bg-transparent text-center font-semibold text-amber-300 focus:outline-none"
-                />
-                帖
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1 text-slate-200">
-                大号长文
-                <input
-                  type="number"
-                  min={0}
-                  max={10}
-                  value={config.quota_long_articles}
-                  onChange={(e) =>
-                    persistConfig({ ...config, quota_long_articles: Number(e.target.value) || 0 }, true)
-                  }
-                  className="w-7 bg-transparent text-center font-semibold text-amber-300 focus:outline-none"
-                />
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-800/80 px-2.5 py-1 text-slate-200">
-                视频
-                <input
-                  type="number"
-                  min={0}
-                  max={10}
-                  value={config.quota_videos}
-                  onChange={(e) =>
-                    persistConfig({ ...config, quota_videos: Number(e.target.value) || 0 }, true)
-                  }
-                  className="w-7 bg-transparent text-center font-semibold text-amber-300 focus:outline-none"
-                />
-              </span>
+            <div className="mb-2 text-[11px] font-semibold tracking-wide text-slate-400">这次要出</div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <QuotaStepper
+                label="小号"
+                unit="帖"
+                value={config.quota_short_posts}
+                min={0}
+                max={30}
+                onChange={(val) => persistConfig({ ...config, quota_short_posts: val }, true)}
+              />
+              <QuotaStepper
+                label="大号长文"
+                value={config.quota_long_articles}
+                min={0}
+                max={10}
+                onChange={(val) => persistConfig({ ...config, quota_long_articles: val }, true)}
+              />
+              <QuotaStepper
+                label="视频"
+                value={config.quota_videos}
+                min={0}
+                max={10}
+                onChange={(val) => persistConfig({ ...config, quota_videos: val }, true)}
+              />
             </div>
           </div>
 
-          {/* Primary CTA: 出选题 */}
+          {/* Primary CTAs: 拉取最新数据 + 出选题 */}
           <div className="flex flex-col items-end">
-            <button
-              type="button"
-              onClick={() => handleDistill(false)}
-              disabled={distilling}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 px-6 py-2.5 text-sm font-bold text-white shadow-lg shadow-orange-500/25 transition hover:from-orange-400 hover:to-amber-400 disabled:opacity-60"
-            >
-              {distilling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              {distilling ? "正在蒸馏选题..." : "出选题"}
-            </button>
-            <div className="mt-1 text-[11px] text-slate-400">
-              免费 {planEst.free_calls} 次 · 付费 {planEst.paid_calls} 次 · 约 ${planEst.estimated_usd.toFixed(2)}
+            <div className="mb-2 flex items-center gap-1.5 text-[11px] tabular-nums text-slate-400">
+              <span>免费 {planEst.free_calls} 次</span>
+              <span className="opacity-40">/</span>
+              <span>付费 {planEst.paid_calls} 次</span>
+              <span className="opacity-40">/</span>
+              <span className="font-medium text-indigo-300">约 ${planEst.estimated_usd.toFixed(2)}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCollect}
+                disabled={collecting || distilling}
+                className="inline-flex h-[34px] items-center gap-1.5 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 text-xs font-semibold text-indigo-300 transition hover:border-indigo-400/60 hover:bg-indigo-500/20 active:scale-[0.98] disabled:opacity-60"
+              >
+                {collecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                {collecting ? "采集中..." : "拉取最新数据"}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDistill(false)}
+                disabled={distilling || collecting}
+                className="inline-flex h-[34px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-600 px-5 text-xs font-bold text-white shadow-lg shadow-indigo-500/25 transition hover:-translate-y-px hover:from-indigo-500 hover:via-violet-500 hover:to-cyan-500 active:scale-[0.98] disabled:opacity-60"
+              >
+                {distilling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {distilling ? "正在蒸馏选题..." : "出选题"}
+              </button>
             </div>
           </div>
         </div>
@@ -821,6 +1183,11 @@ export function TopicDistillView({ onSendToStudio }: Props) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {snapshot.platform_cards.map((card) => {
           const isDashed = !card.connected;
+          const accent = PLATFORM_CARD_ACCENT[card.key] ?? {
+            bar: "from-indigo-500 to-cyan-400",
+            dot: "bg-indigo-400",
+            badge: card.name.slice(0, 1),
+          };
           return (
             <button
               key={card.key}
@@ -833,16 +1200,22 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                   setShowConfigDrawer(true);
                 }
               }}
-              className={`group rounded-2xl p-3.5 text-left transition ${
+              className={`group relative overflow-hidden rounded-2xl p-3.5 text-left transition duration-200 hover:-translate-y-0.5 ${
                 isDashed
-                  ? "border border-dashed border-slate-700/80 bg-slate-900/40 hover:border-amber-500/50"
-                  : "border border-slate-800 bg-slate-900/85 hover:border-amber-500/50 hover:bg-slate-900"
+                  ? "border border-dashed border-slate-700/80 bg-slate-900/40 hover:border-indigo-500/50 hover:bg-slate-900/70"
+                  : "td-surface hover:border-indigo-500/50"
               }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-semibold text-slate-200">{card.name}</span>
+              {!isDashed && (
+                <div className={`absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r ${accent.bar} opacity-85`} />
+              )}
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                  <span className={`h-2 w-2 rounded-full ${isDashed ? "bg-slate-500/50" : accent.dot}`} />
+                  {card.name}
+                </span>
                 <span
-                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                     card.badge_tone === "free"
                       ? "bg-emerald-500/15 text-emerald-300"
                       : card.badge_tone === "connected"
@@ -853,7 +1226,16 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                   {card.badge}
                 </span>
               </div>
-              <div className="mt-2 text-2xl font-bold tracking-tight text-white">{card.metric}</div>
+              <div className="mt-2.5 flex items-baseline justify-between gap-1">
+                <span
+                  className={`text-2xl font-extrabold tracking-tight tabular-nums ${
+                    isDashed ? "text-slate-500" : "text-white"
+                  }`}
+                >
+                  {card.metric}
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-slate-500 opacity-0 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-indigo-400 group-hover:opacity-100" />
+              </div>
               <div className="mt-1 line-clamp-2 text-[11px] leading-snug text-slate-400">
                 {card.sub}
               </div>
@@ -863,49 +1245,59 @@ export function TopicDistillView({ onSendToStudio }: Props) {
       </div>
 
       {/* Sub-view Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-        <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="td-segmented flex-wrap">
           <button
             type="button"
             onClick={() => setSubTab("leaderboard")}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
               subTab === "leaderboard"
-                ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40"
-                : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+                ? "td-segment-active"
+                : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <Flame className="h-3.5 w-3.5" />
-            话题热度榜 ({snapshot.topics.length})
+            话题热度榜
+            <span className="rounded-full bg-indigo-500/15 px-1.5 py-0.2 text-[10px] font-bold tabular-nums text-indigo-300">
+              {snapshot.topics.length}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab("wall")}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
               subTab === "wall"
-                ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40"
-                : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+                ? "td-segment-active"
+                : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
-            平台爆款素材墙 & 频道蒸馏 ({snapshot.stats.total_items})
+            平台爆款素材墙 & 频道蒸馏
+            <span className="rounded-full bg-slate-800/80 px-1.5 py-0.2 text-[10px] font-bold tabular-nums text-slate-300">
+              {snapshot.stats.total_items}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setSubTab("runs")}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
               subTab === "runs"
-                ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40"
-                : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+                ? "td-segment-active"
+                : "text-slate-400 hover:text-slate-200"
             }`}
           >
             <Wallet className="h-3.5 w-3.5" />
-            调用账单 (${snapshot.stats.total_cost_usd.toFixed(4)})
+            调用账单
+            <span className="rounded-full bg-slate-800/80 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-slate-300">
+              ${snapshot.stats.total_cost_usd.toFixed(4)}
+            </span>
           </button>
         </div>
 
-        <div className="text-[11px] text-slate-400">
-          蒸馏模式：
-          <span className="font-medium text-slate-200">
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/70 px-3 py-1 text-[11px] text-slate-400">
+          <Sparkles className="h-3 w-3 text-indigo-400" />
+          <span>蒸馏模式：</span>
+          <span className="font-semibold text-slate-200">
             {snapshot.distill_mode === "llm"
               ? "ClipPulse AI 深度蒸馏"
               : snapshot.distill_mode === "monid_gemini"
@@ -924,7 +1316,9 @@ export function TopicDistillView({ onSendToStudio }: Props) {
           <div className="space-y-3 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <TrendingUp className="h-4 w-4 text-orange-400" />
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-400">
+                  <TrendingUp className="h-3.5 w-3.5" />
+                </span>
                 话题热度榜
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -941,10 +1335,10 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                     key={key}
                     type="button"
                     onClick={() => setFilter(key)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition active:scale-[0.97] ${
                       filter === key
-                        ? "bg-slate-100 text-slate-900 shadow-sm"
-                        : "border border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200"
+                        ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm shadow-indigo-500/25"
+                        : "border border-slate-800/90 bg-slate-900/70 text-slate-400 hover:border-indigo-500/35 hover:text-slate-200"
                     }`}
                   >
                     {label}
@@ -953,7 +1347,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
               </div>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {filteredTopics.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-800 p-10 text-center text-xs text-slate-400">
                   当前筛选条件下暂无话题，试试切换到「全部」或重新采集。
@@ -961,28 +1355,43 @@ export function TopicDistillView({ onSendToStudio }: Props) {
               ) : (
                 filteredTopics.map((topic) => {
                   const active = selectedTopic?.id === topic.id;
+                  const rankBadgeClass =
+                    topic.rank === 1
+                      ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm shadow-amber-500/30 td-solid-badge"
+                      : topic.rank === 2
+                        ? "bg-gradient-to-br from-slate-400 to-slate-500 text-white td-solid-badge"
+                        : topic.rank === 3
+                          ? "bg-gradient-to-br from-amber-600 to-amber-700 text-white td-solid-badge"
+                          : "bg-slate-800/80 text-slate-300";
                   return (
                     <div
                       key={topic.id}
                       onClick={() => setSelectedTopicId(topic.id)}
-                      className={`cursor-pointer rounded-2xl border p-3.5 transition ${
+                      className={`group relative cursor-pointer overflow-hidden rounded-2xl border p-3.5 transition duration-200 ${
                         active
-                          ? "border-orange-500/70 bg-orange-500/10 shadow-md shadow-orange-500/10"
-                          : "border-slate-800/90 bg-slate-900/70 hover:border-slate-700 hover:bg-slate-900"
+                          ? "border-indigo-500/70 bg-indigo-500/10 shadow-md shadow-indigo-500/10"
+                          : "td-surface hover:-translate-y-px hover:border-indigo-500/35"
                       } ${topic.done ? "opacity-65" : ""}`}
                     >
+                      {active && (
+                        <div className="absolute inset-y-2.5 left-0 w-1 rounded-r-full bg-gradient-to-b from-indigo-500 to-cyan-400" />
+                      )}
                       <div className="flex items-center gap-3">
                         {/* Rank + Delta */}
-                        <div className="w-7 shrink-0 text-center">
-                          <div className="text-base font-bold text-white">{topic.rank}</div>
+                        <div className="flex w-8 shrink-0 flex-col items-center gap-1">
                           <div
-                            className={`text-[10px] font-semibold ${
+                            className={`flex h-7 w-7 items-center justify-center rounded-xl text-xs font-extrabold tabular-nums ${rankBadgeClass}`}
+                          >
+                            {topic.rank}
+                          </div>
+                          <div
+                            className={`text-[10px] font-bold ${
                               topic.rank_delta.startsWith("↑")
                                 ? "text-emerald-400"
                                 : topic.rank_delta.startsWith("↓")
                                   ? "text-rose-400"
                                   : topic.rank_delta === "新"
-                                    ? "text-orange-400"
+                                    ? "text-indigo-400"
                                     : "text-slate-500"
                             }`}
                           >
@@ -993,48 +1402,51 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                         {/* Title + Badges + Heat bar */}
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="truncate text-sm font-bold text-white">
+                            <span className="truncate text-sm font-bold text-white transition group-hover:text-indigo-300">
                               {topic.title}
                             </span>
                             {topic.done && (
-                              <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                              <span className="shrink-0 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                                 已做过
                               </span>
                             )}
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
                                 topic.signal_tone === "hot"
-                                  ? "bg-orange-500 text-white"
+                                  ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-xs td-solid-badge"
                                   : topic.signal_tone === "blue"
-                                    ? "bg-sky-500/20 text-sky-300"
-                                    : "bg-amber-500/20 text-amber-300"
+                                    ? "border border-cyan-500/25 bg-cyan-500/12 text-cyan-300"
+                                    : "border border-amber-500/25 bg-amber-500/12 text-amber-300"
                               }`}
                             >
+                              <Zap className="h-2.5 w-2.5" />
                               {topic.signal_label}
                             </span>
                             <span
-                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                 topic.trend_status === "rising"
-                                  ? "bg-emerald-500/15 text-emerald-300"
-                                  : "bg-slate-800 text-slate-400"
+                                  ? "border border-emerald-500/25 bg-emerald-500/12 text-emerald-300"
+                                  : "bg-slate-800/80 text-slate-400"
                               }`}
                             >
                               {topic.trend_label}
                             </span>
-                            <span className="text-[11px] text-slate-400">{topic.category}</span>
+                            <span className="rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-300">
+                              # {topic.category}
+                            </span>
                           </div>
-                          <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800/80">
                             <div
-                              className="h-full rounded-full bg-gradient-to-r from-orange-500 to-amber-400"
+                              className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-400 transition-all duration-300"
                               style={{ width: `${Math.max(8, topic.heat_ratio)}%` }}
                             />
                           </div>
                         </div>
 
                         {/* Metrics */}
-                        <div className="hidden shrink-0 items-center gap-4 text-right sm:flex">
+                        <div className="hidden shrink-0 items-center gap-3.5 text-right tabular-nums sm:flex">
                           <div>
                             <div className="text-xs font-bold text-white">{fmtCompact(topic.views)}</div>
                             <div className="text-[10px] text-slate-400">阅读</div>
@@ -1050,17 +1462,17 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                         </div>
 
                         {/* 6-Platform Matrix */}
-                        <div className="hidden shrink-0 items-center gap-0.5 md:flex">
+                        <div className="hidden shrink-0 items-center gap-1 md:flex">
                           {PLATFORM_MATRIX.map((pm) => {
                             const has = topic.platforms.includes(pm.key);
                             return (
                               <span
                                 key={pm.key}
                                 title={pm.label}
-                                className={`flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold ${
+                                className={`flex h-5 w-5 items-center justify-center rounded-md text-[10px] font-bold transition ${
                                   has
-                                    ? "bg-slate-100 text-slate-900"
-                                    : "bg-slate-800/70 text-slate-600"
+                                    ? `${pm.activeClass} shadow-xs`
+                                    : "bg-slate-800/60 text-slate-500/80"
                                 }`}
                               >
                                 {pm.short}
@@ -1070,8 +1482,11 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                         </div>
 
                         {/* Heat Score */}
-                        <div className="w-12 shrink-0 text-right text-base font-extrabold text-orange-400">
-                          {topic.heat_score}
+                        <div className="w-12 shrink-0 text-right">
+                          <div className="text-base font-extrabold tabular-nums text-indigo-300">
+                            {topic.heat_score}
+                          </div>
+                          <div className="text-[9px] font-medium text-slate-500">热度</div>
                         </div>
                       </div>
                     </div>
@@ -1084,18 +1499,23 @@ export function TopicDistillView({ onSendToStudio }: Props) {
           {/* Right: #N 详情面板 */}
           <div className="lg:col-span-5">
             {selectedTopic ? (
-              <div className="sticky top-5 space-y-4 rounded-2xl border border-slate-800 bg-slate-900/85 p-5 shadow-xl">
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="text-base font-bold text-white">
-                    #{selectedTopic.rank} 详情：{selectedTopic.title}
-                  </h2>
+              <div className="td-surface sticky top-5 space-y-4 rounded-2xl p-5">
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2">
+                    <span className="mt-0.5 inline-flex shrink-0 items-center rounded-lg bg-indigo-500/15 px-2 py-0.5 text-xs font-extrabold tabular-nums text-indigo-300">
+                      #{selectedTopic.rank}
+                    </span>
+                    <h2 className="text-base font-bold leading-snug text-white">
+                      {selectedTopic.title}
+                    </h2>
+                  </div>
                   <button
                     type="button"
                     onClick={() => handleToggleDone(selectedTopic)}
-                    className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold transition active:scale-[0.97] ${
                       selectedTopic.done
                         ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                        : "border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
+                        : "border-slate-700/80 bg-slate-800/80 text-slate-300 hover:border-indigo-500/40 hover:bg-slate-700"
                     }`}
                   >
                     {selectedTopic.done ? "✓ 已做过" : "标记已做"}
@@ -1103,31 +1523,39 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                 </div>
 
                 {/* 为什么值得做 */}
-                <div className="rounded-xl border-l-4 border-orange-500 bg-orange-500/10 p-3.5 text-xs leading-relaxed text-slate-200">
-                  <span className="font-bold text-orange-300">为什么值得做：</span>
-                  {selectedTopic.why_worth}
+                <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/10 p-3.5 text-xs leading-relaxed text-slate-200">
+                  <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-indigo-300">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    为什么值得做
+                  </div>
+                  <div>{selectedTopic.why_worth}</div>
                 </div>
 
                 {/* 代表帖 */}
                 <div className="space-y-2.5">
-                  <div className="text-xs font-semibold text-slate-400">代表帖</div>
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+                    <span>代表帖</span>
+                    <span className="text-[10px] font-normal">
+                      {selectedTopic.representative_posts.length} 条精选
+                    </span>
+                  </div>
                   {selectedTopic.representative_posts.length === 0 ? (
                     <div className="text-xs text-slate-500">暂无代表帖摘录</div>
                   ) : (
                     selectedTopic.representative_posts.map((post, idx) => (
                       <div
                         key={idx}
-                        className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs"
+                        className="rounded-xl border border-slate-800/90 bg-slate-950/60 p-3 text-xs transition hover:border-indigo-500/35"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-bold text-white">{post.author}</span>
-                            <span className="text-[11px] text-slate-400">
+                            <span className="text-[11px] tabular-nums text-slate-400">
                               {fmtCompact(post.views)} 阅 · {fmtCompact(post.collects)} 藏
                               {post.hourly_rate ? ` · 每小时 +${fmtCompact(post.hourly_rate)}` : ""}
                             </span>
                             {post.badge && (
-                              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                              <span className="rounded-full border border-indigo-500/25 bg-indigo-500/12 px-2 py-0.5 text-[10px] font-semibold text-indigo-300">
                                 {post.badge}
                               </span>
                             )}
@@ -1137,7 +1565,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                               href={post.url}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-slate-400 hover:text-amber-300"
+                              className="rounded-lg p-1 text-slate-400 transition hover:bg-indigo-500/15 hover:text-indigo-300"
                               title="查看原帖"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
@@ -1153,23 +1581,23 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                 </div>
 
                 {/* 可以从这几个角度写 */}
-                <div className="rounded-xl border border-dashed border-slate-700/80 bg-slate-950/40 p-3.5">
+                <div className="rounded-xl border border-dashed border-slate-700/80 bg-slate-950/45 p-3.5">
                   <div className="mb-2.5 text-xs font-semibold text-slate-300">
                     可以从这几个角度写
                   </div>
                   <div className="space-y-2">
                     {selectedTopic.angles.map((a, idx) => (
                       <div key={idx} className="flex items-start gap-2 text-xs">
-                        <span className="shrink-0 rounded bg-orange-500/20 px-1.5 py-0.5 text-[10px] font-bold text-orange-300">
+                        <span className="shrink-0 rounded-full border border-indigo-500/25 bg-indigo-500/12 px-2 py-0.5 text-[10px] font-bold text-indigo-300">
                           {a.type}
                         </span>
-                        <span className="text-slate-200">{a.content}</span>
+                        <span className="leading-relaxed text-slate-200">{a.content}</span>
                       </div>
                     ))}
                   </div>
                   {selectedTopic.opening_example && (
-                    <div className="mt-3 rounded-lg border border-slate-800 bg-slate-900/80 px-3 py-2 text-xs text-slate-200">
-                      <span className="font-semibold text-amber-300">开头示例：</span>
+                    <div className="mt-3 rounded-xl border border-cyan-500/20 bg-slate-900/80 px-3 py-2.5 text-xs leading-relaxed text-slate-200">
+                      <span className="font-semibold text-cyan-400">开头示例：</span>
                       {selectedTopic.opening_example}
                     </div>
                   )}
@@ -1177,7 +1605,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
 
                 {/* 评论区在追问 */}
                 {selectedTopic.audience_questions.length > 0 && (
-                  <div className="rounded-xl border border-dashed border-slate-700/80 bg-slate-950/40 p-3.5">
+                  <div className="rounded-xl border border-dashed border-slate-700/80 bg-slate-950/45 p-3.5">
                     <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
                       <MessageSquare className="h-3.5 w-3.5 text-cyan-400" />
                       评论区在追问
@@ -1186,8 +1614,8 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                       {selectedTopic.audience_questions.map((q, idx) => (
                         <li key={idx} className="flex items-center justify-between gap-2">
                           <span>• {q.question}</span>
-                          <span className="shrink-0 text-[11px] text-slate-400">
-                            （{q.count} 人问）
+                          <span className="shrink-0 rounded-full bg-slate-800/80 px-2 py-0.5 text-[10px] tabular-nums text-slate-400">
+                            {q.count} 人问
                           </span>
                         </li>
                       ))}
@@ -1211,10 +1639,10 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                         type="button"
                         disabled={draftLoading !== null}
                         onClick={() => handleGenerateDraft(selectedTopic, dtype)}
-                        className={`inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold transition ${
+                        className={`inline-flex items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold transition active:scale-[0.98] ${
                           primary
-                            ? "bg-slate-100 text-slate-900 hover:bg-white"
-                            : "border border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700"
+                            ? "bg-indigo-600 text-white shadow-sm shadow-indigo-500/20 hover:bg-indigo-500"
+                            : "border border-slate-700/80 bg-slate-800/80 text-slate-200 hover:border-indigo-500/40 hover:bg-slate-700"
                         }`}
                       >
                         {draftLoading === dtype && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -1226,7 +1654,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                   <button
                     type="button"
                     onClick={() => sendTopicToClipStudio(selectedTopic)}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 px-4 py-2 text-xs font-semibold text-white shadow-md hover:from-indigo-500 hover:to-cyan-500"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-600 px-4 py-2.5 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 transition hover:from-indigo-500 hover:via-violet-500 hover:to-cyan-500 active:scale-[0.99]"
                   >
                     <Scissors className="h-3.5 w-3.5" />
                     一键带入 ClipPulse 剪辑工坊制作短视频
@@ -1254,15 +1682,15 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                   key={key}
                   type="button"
                   onClick={() => setRawPlatform(key)}
-                  className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition active:scale-[0.97] ${
                     rawPlatform === key
-                      ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
-                      : "border-slate-800 bg-slate-900/70 text-slate-400 hover:text-slate-200"
+                      ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-300 shadow-xs"
+                      : "border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200"
                   }`}
                 >
                   <span className={`h-2 w-2 rounded-full ${meta.color}`} />
                   {meta.name}
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                  <span className="rounded-full bg-slate-800/80 px-1.5 py-0.2 text-[10px] tabular-nums text-slate-300">
                     {items.length}
                   </span>
                 </button>

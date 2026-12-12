@@ -13,6 +13,7 @@ import type {
   RecipeItem,
   SmartPlansResponse,
   SystemStatus,
+  TopicCollectJobStatus,
   TopicDistillConfig,
   TopicDistillSnapshot,
   TopicDraftResult,
@@ -368,6 +369,16 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ config }),
     }),
+
+  startCollectTopics: (config?: TopicDistillConfig) =>
+    request<TopicCollectJobStatus>("/api/topics/collect/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ config }),
+    }),
+
+  getCollectStatus: (jobId: string) =>
+    request<TopicCollectJobStatus>(`/api/topics/collect/status/${encodeURIComponent(jobId)}`),
 
   distillTopics: (payload?: { use_monid_gemini?: boolean; focus_note?: string }) =>
     request<TopicDistillSnapshot>("/api/topics/distill", {

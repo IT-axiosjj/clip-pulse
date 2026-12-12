@@ -391,6 +391,18 @@ export interface TopicDraftResult {
   created_at: string;
 }
 
+export interface TopicCollectJobStatus {
+  job_id: string;
+  status: "running" | "completed" | "failed";
+  done: number;
+  total: number;
+  current_label: string;
+  runs: TopicRunLog[];
+  error: string;
+  snapshot: TopicDistillSnapshot | null;
+  started_at: string;
+}
+
 export interface ClipPulseDesktopBridge {
   isDesktop: boolean;
   platform: string;

@@ -1872,6 +1872,71 @@ def import_radar_item_to_library(req: RadarImportRequest) -> dict[str, Any]:
 # Viral Topic Distill Module (爆款选题蒸馏工作台)
 # ============================================================
 
+TOPIC_COLLECT_JOBS: dict[str, dict[str, Any]] = {}
+
+
+async def _run_topic_collect_job(job_id: str, cfg: dict[str, Any]) -> None:
+    job = TOPIC_COLLECT_JOBS[job_id]
+
+    def on_progress(done: int, total: int, label: str, runs: list[dict[str, Any]]) -> None:
+        job["done"] = done
+        job["total"] = total
+        job["current_label"] = label
+        job["runs"] = runs
+
+    try:
+        snapshot = await collect_from_monid(cfg, progress_cb=on_progress)
+        saved = save_topic_snapshot("latest-live", "live", snapshot)
+        job["status"] = "completed"
+        job["done"] = max(job["total"], len(saved.get("runs") or []))
+        job["total"] = job["done"]
+        job["current_label"] = f"采集完成，共获取 {saved['stats']['total_items']} 条跨平台数据"
+        job["runs"] = saved.get("runs") or []
+        job["snapshot"] = saved
+    except Exception as exc:
+        job["status"] = "failed"
+        job["error"] = str(exc)
+        job["current_label"] = f"采集失败：{exc}"
+
+
+@app.post("/api/topics/collect/start")
+async def api_start_collect_topics(req: TopicDistillCollectRequest) -> dict[str, Any]:
+    if req.config is not None:
+        cfg = save_topic_distill_config(req.config.model_dump())
+    else:
+        cfg = get_topic_distill_config()
+
+    if not str(cfg.get("monid_api_key") or "").strip():
+        raise HTTPException(status_code=400, detail="请先填写 Monid API Key 后再开始多平台采集")
+
+    est = estimate_plan_cost(cfg)
+    total = est["free_calls"] + est["paid_calls"]
+    if total <= 0:
+        raise HTTPException(status_code=400, detail="请至少填写一个赛道关键词、对标频道或对标账号")
+
+    job_id = f"tc-{uuid.uuid4().hex[:10]}"
+    TOPIC_COLLECT_JOBS[job_id] = {
+        "job_id": job_id,
+        "status": "running",
+        "done": 0,
+        "total": total,
+        "current_label": "正在启动多平台采集任务...",
+        "runs": [],
+        "error": "",
+        "snapshot": None,
+        "started_at": utc_now_iso(),
+    }
+    asyncio.create_task(_run_topic_collect_job(job_id, cfg))
+    return TOPIC_COLLECT_JOBS[job_id]
+
+
+@app.get("/api/topics/collect/status/{job_id}")
+def api_get_collect_status(job_id: str) -> dict[str, Any]:
+    job = TOPIC_COLLECT_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="采集任务不存在或已过期")
+    return job
+
 
 @app.get("/api/topics/config")
 def api_get_topic_config() -> dict[str, Any]:
