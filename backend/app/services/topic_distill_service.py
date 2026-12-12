@@ -1196,6 +1196,29 @@ async def collect_from_monid(
                 _emit(f"已完成：{label}")
                 return res["output"] if res["ok"] else None
 
+        def _yt_thumb_fallback(v: dict[str, Any]) -> str:
+            t = str(v.get("thumbnailUrl") or v.get("thumbnail") or "").strip()
+            if t:
+                return t
+            u = str(v.get("url") or "")
+            m = re.search(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})", u)
+            return f"https://i.ytimg.com/vi/{m.group(1)}/hqdefault.jpg" if m else ""
+
+        def _x_thumb_extract(t: dict[str, Any]) -> str:
+            for k in ("thumbnailUrl", "thumbnail", "image", "image_url", "media_url"):
+                if t.get(k):
+                    return str(t[k])
+            media = t.get("media") or t.get("photos") or t.get("videos") or []
+            if isinstance(media, list) and media:
+                first = media[0]
+                if isinstance(first, str):
+                    return first
+                if isinstance(first, dict):
+                    for k in ("media_url_https", "thumbnail_url", "thumbnailUrl", "poster", "url"):
+                        if first.get(k):
+                            return str(first[k])
+            return ""
+
         def normalize(job: dict[str, Any], out: Any) -> None:
             if not out:
                 return
@@ -1208,7 +1231,8 @@ async def collect_from_monid(
                         "views": int(v.get("views") or 0),
                         "dur": v.get("durationSeconds"),
                         "url": v.get("url") or "",
-                        "thumb": v.get("thumbnailUrl") or "",
+                        "thumb": _yt_thumb_fallback(v),
+                        "date": str(v.get("postedAt") or v.get("publishedAt") or "")[:10],
                         "q": job.get("q", ""),
                     })
             elif src == "tt":
@@ -1220,7 +1244,8 @@ async def collect_from_monid(
                         "likes": int(v.get("likes") or 0),
                         "dur": v.get("durationSeconds"),
                         "url": v.get("url") or "",
-                        "thumb": v.get("thumbnailUrl") or "",
+                        "thumb": v.get("thumbnailUrl") or v.get("cover") or v.get("coverUrl") or "",
+                        "date": str(v.get("postedAt") or v.get("createTime") or "")[:10],
                         "q": job.get("q", ""),
                     })
             elif src == "ch":
@@ -1230,7 +1255,7 @@ async def collect_from_monid(
                         "views": int(v.get("views") or 0),
                         "dur": v.get("durationSeconds"),
                         "url": v.get("url") or "",
-                        "thumb": v.get("thumbnailUrl") or "",
+                        "thumb": _yt_thumb_fallback(v),
                         "date": str(v.get("postedAt") or "")[:10],
                     })
             elif src == "rd":
@@ -1259,6 +1284,7 @@ async def collect_from_monid(
                         "likes": int(st.get("likes") or 0),
                         "collects": int(st.get("bookmarks") or st.get("likes") or 0),
                         "url": t.get("url") or "",
+                        "thumb": _x_thumb_extract(t),
                         "date": dt_str,
                     })
             elif src == "xhs":

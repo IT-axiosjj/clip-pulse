@@ -55,6 +55,7 @@ from app.models import (
     TopicDraftRequest,
     TopicMarkDoneRequest,
     VideoImportLinkRequest,
+    VideoPullUrlRequest,
     VideoUpdateRequest,
     WatchKeywordCreateRequest,
 )
@@ -77,6 +78,7 @@ from app.services.ffmpeg_service import (
     render_multi_clip_edit,
 )
 from app.services.parser_service import parse_share_text
+from app.services.video_pull_service import pull_video_to_local
 from app.services.radar_service import (
     purge_dirty_xhs_trends,
     search_keyword_hot_videos,
@@ -497,8 +499,58 @@ def import_video_link(req: VideoImportLinkRequest) -> dict[str, Any]:
         override_author=req.author,
     )
     video_id = f"link-{uuid.uuid4().hex[:10]}"
+    file_path_str = ""
+    thumb_path_str = ""
+    duration = 15.0
+    width = 720
+    height = 1280 if parsed["platform"] == "douyin" else 960
+    fps = 30.0
+    likes = req.likes
+    comments = req.comments
+    views = req.views
+    title = parsed["title"]
+    author = parsed["author"]
+    description = parsed["description"]
+    tags = list(parsed["tags"])
+
+    if req.download_video and parsed["share_url"]:
+        dest_mp4 = UPLOADS_DIR / f"{video_id}.mp4"
+        dest_thumb = THUMBNAILS_DIR / f"{video_id}.jpg"
+        try:
+            pulled = pull_video_to_local(
+                url=parsed["share_url"],
+                output_mp4_path=dest_mp4,
+                thumb_path=dest_thumb,
+            )
+            vm = pulled["video_meta"]
+            ex = pulled["extracted"]
+            file_path_str = str(dest_mp4)
+            thumb_path_str = str(dest_thumb) if dest_thumb.exists() else ""
+            duration = float(vm.get("duration") or 15.0)
+            width = int(vm.get("width") or width)
+            height = int(vm.get("height") or height)
+            fps = float(vm.get("fps") or 30.0)
+            if not req.title and ex.get("title"):
+                title = ex["title"][:80]
+            if not req.author and ex.get("author"):
+                author = ex["author"][:48]
+            if ex.get("description"):
+                description = ex["description"]
+            if ex.get("tags"):
+                tags = list(dict.fromkeys([*tags, *ex["tags"]]))[:8]
+            if likes == 0 and ex.get("likes"):
+                likes = int(ex["likes"])
+            if comments == 0 and ex.get("comments"):
+                comments = int(ex["comments"])
+            if views == 0 and ex.get("views"):
+                views = int(ex["views"])
+        except Exception as exc:
+            dest_mp4.unlink(missing_ok=True)
+            dest_thumb.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=str(exc))
+
     eng, viral = compute_engagement_and_viral(
-        req.likes, req.comments, req.shares, req.collects, req.views
+        likes, comments, req.shares, req.collects, views
     )
     now = utc_now_iso()
 
@@ -515,25 +567,109 @@ def import_video_link(req: VideoImportLinkRequest) -> dict[str, Any]:
             (
                 video_id,
                 parsed["platform"],
-                parsed["title"],
-                parsed["author"],
+                title,
+                author,
                 req.category or "干货种草",
-                json.dumps(parsed["tags"], ensure_ascii=False),
+                json.dumps(tags, ensure_ascii=False),
                 parsed["share_url"],
-                parsed["description"],
-                req.likes,
-                req.comments,
+                description,
+                likes,
+                comments,
                 req.shares,
                 req.collects,
-                req.views,
+                views,
                 eng,
                 viral,
-                15.0,
-                720 if parsed["platform"] == "douyin" else 720,
-                1280 if parsed["platform"] == "douyin" else 960,
-                30.0,
-                "",
-                "",
+                duration,
+                width,
+                height,
+                fps,
+                file_path_str,
+                thumb_path_str,
+                0,
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM videos WHERE id = ?", (video_id,)).fetchone()
+        return row_to_video_dict(row, False)
+    finally:
+        conn.close()
+
+
+@app.post("/api/videos/pull-url")
+def pull_video_url(req: VideoPullUrlRequest) -> dict[str, Any]:
+    """Pull a real video from YouTube / TikTok / X / Reddit / Douyin / XHS into local library."""
+    url = (req.url or "").strip()
+    if not url and not (req.direct_video_url or "").strip():
+        raise HTTPException(status_code=400, detail="请提供视频链接")
+
+    video_id = f"pull-{uuid.uuid4().hex[:10]}"
+    dest_mp4 = UPLOADS_DIR / f"{video_id}.mp4"
+    dest_thumb = THUMBNAILS_DIR / f"{video_id}.jpg"
+    try:
+        pulled = pull_video_to_local(
+            url=url,
+            output_mp4_path=dest_mp4,
+            thumb_path=dest_thumb,
+            direct_video_url=(req.direct_video_url or "").strip(),
+            proxy_url=(req.proxy_url or "").strip(),
+        )
+    except Exception as exc:
+        dest_mp4.unlink(missing_ok=True)
+        dest_thumb.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    vm = pulled["video_meta"]
+    ex = pulled["extracted"]
+
+    raw_plat = (req.platform or "").lower()
+    db_platform = "xiaohongshu" if raw_plat in ("xhs", "xiaohongshu") else "douyin"
+    title = (req.title or "").strip() or ex.get("title") or "跨平台拉取视频"
+    author = (req.author or "").strip() or ex.get("author") or (raw_plat.upper() if raw_plat else "海外创作者")
+    description = (req.description or "").strip() or ex.get("description") or f"来源链接: {url}"
+    tags = list(dict.fromkeys([*(req.tags or []), *(ex.get("tags") or [])]))[:8] or ["爆款选题", "拉取素材"]
+    likes = req.likes or int(ex.get("likes") or 0)
+    comments = req.comments or int(ex.get("comments") or 0)
+    views = req.views or int(ex.get("views") or 0)
+
+    eng, viral = compute_engagement_and_viral(
+        likes, comments, req.shares, req.collects, views
+    )
+    now = utc_now_iso()
+
+    conn = get_conn()
+    try:
+        conn.execute(
+            """
+            INSERT INTO videos (
+                id, platform, title, author, category, tags_json, share_url, description,
+                likes, comments, shares, collects, views, engagement_rate, viral_score,
+                duration, width, height, fps, file_path, thumbnail_path, is_sample, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                video_id,
+                db_platform,
+                title[:100],
+                author[:60],
+                (req.category or "爆款选题").strip() or "爆款选题",
+                json.dumps(tags, ensure_ascii=False),
+                url,
+                description[:360],
+                likes,
+                comments,
+                req.shares,
+                req.collects,
+                views,
+                eng,
+                viral,
+                float(vm.get("duration") or 0.0),
+                int(vm.get("width") or 720),
+                int(vm.get("height") or 1280),
+                float(vm.get("fps") or 30.0),
+                str(dest_mp4),
+                str(dest_thumb) if dest_thumb.exists() else "",
                 0,
                 now,
             ),

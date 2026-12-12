@@ -21,6 +21,7 @@ export function ImportModal({ initialTab, onClose, onSuccess }: ImportModalProps
   const [shares, setShares] = useState("1800");
   const [file, setFile] = useState<File | null>(null);
   const [shareText, setShareText] = useState("");
+  const [downloadVideo, setDownloadVideo] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -62,6 +63,7 @@ export function ImportModal({ initialTab, onClose, onSuccess }: ImportModalProps
           likes: Number(likes) || 0,
           collects: Number(collects) || 0,
           shares: Number(shares) || 0,
+          download_video: downloadVideo,
         });
         onSuccess(created);
       }
@@ -172,9 +174,9 @@ export function ImportModal({ initialTab, onClose, onSuccess }: ImportModalProps
               </label>
             </div>
           ) : (
-            <div>
+            <div className="space-y-2.5">
               <label className="mb-1.5 block text-xs font-medium text-slate-400">
-                粘贴分享文本 / 链接（自动提取平台、标题与 #话题标签）
+                粘贴视频链接 / 分享口令（支持 YouTube / TikTok / X / 抖音 / 小红书）
               </label>
               <textarea
                 rows={3}
@@ -186,8 +188,17 @@ export function ImportModal({ initialTab, onClose, onSuccess }: ImportModalProps
                   else if (val.includes("douyin") || val.includes("抖音")) setPlatform("douyin");
                 }}
                 className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-                placeholder="例如：8.25 复制打开抖音，看看【阿泽的作品】3秒桌面改造前后对比 #桌面改造 #效率神器 https://v.douyin.com/xxx/"
+                placeholder="例如：https://www.youtube.com/watch?v=... 或 抖音/小红书分享口令"
               />
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={downloadVideo}
+                  onChange={(e) => setDownloadVideo(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-indigo-500"
+                />
+                <span>同时拉取原视频 MP4 到本地素材库（支持直接播放、拆解与剪辑）</span>
+              </label>
             </div>
           )}
 

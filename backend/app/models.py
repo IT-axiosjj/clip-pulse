@@ -59,7 +59,7 @@ class VideoMetrics(BaseModel):
 
 
 class VideoImportLinkRequest(BaseModel):
-    share_text: str = Field(..., min_length=1, description="抖音/小红书分享链接或口令")
+    share_text: str = Field(..., min_length=1, description="抖音/小红书/YouTube/TikTok/X 分享链接或口令")
     platform: Optional[PlatformType] = None
     title: Optional[str] = None
     author: Optional[str] = None
@@ -69,6 +69,24 @@ class VideoImportLinkRequest(BaseModel):
     shares: int = 0
     collects: int = 0
     views: int = 0
+    download_video: bool = False
+
+
+class VideoPullUrlRequest(BaseModel):
+    url: str = Field(..., min_length=4, description="视频页面链接或直链（YouTube / TikTok / X / Reddit / 抖音 / 小红书等）")
+    direct_video_url: str = ""
+    platform: Optional[str] = "douyin"
+    title: Optional[str] = ""
+    author: Optional[str] = ""
+    category: Optional[str] = "跨平台拉取"
+    description: Optional[str] = ""
+    tags: list[str] = Field(default_factory=list)
+    likes: int = 0
+    comments: int = 0
+    shares: int = 0
+    collects: int = 0
+    views: int = 0
+    proxy_url: str = ""
 
 
 class VideoItem(BaseModel):

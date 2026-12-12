@@ -60,7 +60,7 @@ export default function App() {
       return "dark";
     }
   });
-  const [nav, setNav] = useState<NavKey>("radar");
+  const [nav, setNav] = useState<NavKey>("topics");
 
   useEffect(() => {
     const root = document.documentElement;

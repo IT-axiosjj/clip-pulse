@@ -20,6 +20,7 @@ import {
   MessageCircle,
   MessageSquare,
   Minus,
+  Play,
   Plus,
   RefreshCw,
   Scissors,
@@ -250,6 +251,15 @@ function median(nums: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
+function resolveItemThumb(item: { thumb?: string; url?: string }): string {
+  const t = (item.thumb || "").trim();
+  if (t) return t;
+  const u = (item.url || "").trim();
+  const m = u.match(/(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/);
+  if (m) return `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`;
+  return "";
+}
+
 export function TopicDistillView({ onSendToStudio }: Props) {
   const [config, setConfig] = useState<TopicDistillConfig | null>(null);
   const [planEst, setPlanEst] = useState<TopicPlanEstimate>({
@@ -291,6 +301,8 @@ export function TopicDistillView({ onSendToStudio }: Props) {
   const [draftLoading, setDraftLoading] = useState<string | null>(null);
   const [draftResult, setDraftResult] = useState<TopicDraftResult | null>(null);
   const [copiedDraft, setCopiedDraft] = useState(false);
+  const [pullingUrl, setPullingUrl] = useState<string | null>(null);
+  const [pulledUrls, setPulledUrls] = useState<Record<string, boolean>>({});
 
   function showToast(msg: string) {
     setToast(msg);
@@ -534,6 +546,40 @@ export function TopicDistillView({ onSendToStudio }: Props) {
     URL.revokeObjectURL(a.href);
   }
 
+  async function handlePullRawVideo(item: {
+    url?: string;
+    title?: string;
+    ch?: string;
+    u?: string;
+    likes?: number;
+    views?: number;
+    collects?: number;
+    comments?: number;
+  }) {
+    const targetUrl = (item.url || "").trim();
+    if (!targetUrl || pullingUrl) return;
+    setPullingUrl(targetUrl);
+    setErrorMsg("");
+    try {
+      const saved = await api.pullVideoFromUrl({
+        url: targetUrl,
+        platform: rawPlatform,
+        title: item.title || "",
+        author: item.ch || item.u || "",
+        likes: Number(item.likes || 0),
+        views: Number(item.views || 0),
+        collects: Number(item.collects || 0),
+        comments: Number(item.comments || 0),
+      });
+      setPulledUrls((prev) => ({ ...prev, [targetUrl]: true }));
+      showToast(`已拉取到本地素材库：「${saved.title}」，可前往素材库或剪辑工坊使用`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "拉取视频失败");
+    } finally {
+      setPullingUrl(null);
+    }
+  }
+
   function sendTopicToClipStudio(topic: DistilledTopicItem) {
     const trend: HotTrendItem = {
       id: topic.id,
@@ -564,6 +610,9 @@ export function TopicDistillView({ onSendToStudio }: Props) {
   }
 
   const rawItems = snapshot.platforms_raw?.[rawPlatform] ?? [];
+  const orderedPlatformCards = [...snapshot.platform_cards].sort(
+    (a, b) => (a.badge_tone === "free" ? 0 : 1) - (b.badge_tone === "free" ? 0 : 1)
+  );
 
   return (
     <div className="space-y-5">
@@ -585,7 +634,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
             </span>
           )}
           <div className="hidden shrink-0 items-center gap-1 xl:flex">
-            {snapshot.platform_cards.map((p) => (
+            {orderedPlatformCards.map((p) => (
               <button
                 key={p.key}
                 type="button"
@@ -726,38 +775,43 @@ export function TopicDistillView({ onSendToStudio }: Props) {
 
       {/* Collapsible Monid & Multi-Platform Collection Drawer */}
       {showConfigDrawer && (
-        <div className="td-drawer rounded-2xl p-5">
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-slate-800/80 pb-3.5">
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 text-white shadow-md shadow-indigo-500/20">
+        <div className="td-drawer space-y-4 rounded-2xl p-5">
+          {/* Header: Title + Get Key + Save */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 text-white shadow-md shadow-indigo-500/20">
                 <KeyRound className="h-4 w-4" />
               </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-bold text-white">Monid 多平台数据采集配置</h2>
-                  <span className="rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-300">
-                    viral-topic-distill
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  YouTube / TikTok / Reddit 走 Monid 免费接口（每小时 50 次）；X / 小红书 / 抖音按次付费，留空则不调用。Key 仅保存在本地 SQLite。
-                </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-bold text-white">Monid 数据采集配置</h2>
+                <span className="text-xs text-slate-400">Key 仅保存在本地 SQLite</span>
               </div>
             </div>
-            <a
-              href="https://app.monid.ai/access/api-keys"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
-            >
-              获取 Monid Key
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </a>
+            <div className="flex items-center gap-2">
+              <a
+                href="https://app.monid.ai/access/api-keys"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
+              >
+                获取 Monid Key
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+              <button
+                type="button"
+                onClick={handleSaveDrawerConfig}
+                disabled={savingCfg}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:bg-indigo-500 active:scale-[0.98] disabled:opacity-60"
+              >
+                {savingCfg ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                保存配置
+              </button>
+            </div>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
-            {/* API Key + Balance */}
-            <div className="space-y-1.5">
+          {/* Row 1: API Key + Common Options */}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-[280px] flex-1 space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-[11px] font-semibold tracking-wide text-slate-300">
                   Monid API Key
@@ -800,149 +854,242 @@ export function TopicDistillView({ onSendToStudio }: Props) {
               </div>
             </div>
 
-            {/* Free Track Keywords */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-[11px] font-semibold tracking-wide text-slate-300">
-                  赛道关键词
-                </label>
-                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                  免费 · YT + TikTok
-                </span>
-              </div>
-              <div className="td-field">
-                <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                <input
-                  type="text"
-                  value={kwText}
-                  onChange={(e) => setKwText(e.target.value)}
-                  placeholder="AI video, AI agent, 娱乐搞笑"
-                  className="td-input-bare"
-                />
-              </div>
-            </div>
-
-            {/* YouTube Channel + Reddit */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-semibold tracking-wide text-slate-300">
-                  YouTube 对标频道
-                </label>
-                <div className="td-field">
-                  <Tv className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-                  <input
-                    type="text"
-                    value={config.youtube_channel}
-                    onChange={(e) => setConfig({ ...config, youtube_channel: e.target.value })}
-                    placeholder="@TheoreticallyMedia"
-                    className="td-input-bare"
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-semibold tracking-wide text-slate-300">
-                  Reddit 社区
-                </label>
-                <div className="td-field">
-                  <MessageCircle className="h-3.5 w-3.5 shrink-0 text-orange-400" />
-                  <input
-                    type="text"
-                    value={rdText}
-                    onChange={(e) => setRdText(e.target.value)}
-                    placeholder="aivideo, LocalLLaMA"
-                    className="td-input-bare"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* XHS Keywords */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-[11px] font-semibold tracking-wide text-slate-300">
-                  小红书关键词
-                </label>
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                  约 $0.01/个 · 可留空
-                </span>
-              </div>
-              <div className="td-field">
-                <Hash className="h-3.5 w-3.5 shrink-0 text-pink-400" />
-                <input
-                  type="text"
-                  value={xhsText}
-                  onChange={(e) => setXhsText(e.target.value)}
-                  placeholder="AI视频教程"
-                  className="td-input-bare"
-                />
-              </div>
-            </div>
-
-            {/* Douyin Keywords */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-[11px] font-semibold tracking-wide text-slate-300">
-                  抖音关键词
-                </label>
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                  $0.01/个 · 可留空
-                </span>
-              </div>
-              <div className="td-field">
-                <Zap className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
-                <input
-                  type="text"
-                  value={dyText}
-                  onChange={(e) => setDyText(e.target.value)}
-                  placeholder="AI剪辑工作流"
-                  className="td-input-bare"
-                />
-              </div>
-            </div>
-
-            {/* Dropdown + Switch + Action Buttons */}
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <ModernSelect
-                  value={config.tiktok_range}
-                  options={TIKTOK_RANGE_OPTIONS}
-                  onChange={(val) => setConfig({ ...config, tiktok_range: val })}
-                  icon={<CalendarClock className="h-3.5 w-3.5" />}
-                />
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={config.deep_read}
-                  onClick={() => setConfig({ ...config, deep_read: !config.deep_read })}
-                  className="inline-flex h-[38px] items-center gap-2 rounded-xl border border-slate-700/60 bg-slate-900/40 px-2.5 text-xs font-medium text-slate-300 transition hover:border-indigo-500/40"
+            <div className="flex flex-wrap items-center gap-2.5">
+              <ModernSelect
+                value={config.tiktok_range}
+                options={TIKTOK_RANGE_OPTIONS}
+                onChange={(val) => setConfig({ ...config, tiktok_range: val })}
+                icon={<CalendarClock className="h-3.5 w-3.5" />}
+              />
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.deep_read}
+                onClick={() => setConfig({ ...config, deep_read: !config.deep_read })}
+                className="inline-flex h-[38px] items-center gap-2 rounded-xl border border-slate-700/60 bg-slate-900/40 px-3 text-xs font-medium text-slate-300 transition hover:border-indigo-500/40"
+              >
+                <span
+                  className="td-switch-track"
+                  data-checked={config.deep_read ? "true" : "false"}
                 >
-                  <span
-                    className="td-switch-track"
-                    data-checked={config.deep_read ? "true" : "false"}
-                  >
-                    <span className="td-switch-thumb" />
+                  <span className="td-switch-thumb" />
+                </span>
+                <span>读字幕与热评</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Row 2: Free vs Paid 2-Column Split */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            {/* FREE ZONE */}
+            <div className="td-surface space-y-3 rounded-2xl p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                  <span className="text-xs font-bold text-white">免费采集源</span>
+                  <span className="rounded-full bg-slate-800/70 px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                    $0 · 每小时 50 次
                   </span>
-                  <span>读字幕与热评</span>
-                </button>
+                </div>
+                <span className="text-[11px] font-medium tabular-nums text-slate-400">
+                  本次免费 {planEst.free_calls} 次
+                </span>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleSaveDrawerConfig}
-                  disabled={savingCfg}
-                  className="h-[38px] rounded-xl border border-slate-700/80 bg-slate-800/80 px-3.5 text-xs font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700 active:scale-[0.98]"
-                >
-                  保存
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCollect}
-                  disabled={collecting}
-                  className="inline-flex h-[38px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 px-4 text-xs font-semibold text-white shadow-md shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-cyan-500 active:scale-[0.98] disabled:opacity-60"
-                >
-                  {collecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                  {collecting ? "采集中..." : "开始多平台搜集"}
-                </button>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold tracking-wide text-slate-300">
+                    赛道关键词
+                  </label>
+                  <span className="text-[10px] text-slate-400">YouTube + TikTok</span>
+                </div>
+                <div className="td-field">
+                  <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <input
+                    type="text"
+                    value={kwText}
+                    onChange={(e) => setKwText(e.target.value)}
+                    placeholder="AI video, AI agent, 娱乐搞笑"
+                    className="td-input-bare"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold tracking-wide text-slate-300">
+                    YouTube 对标频道
+                  </label>
+                  <div className="td-field">
+                    <Tv className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <input
+                      type="text"
+                      value={config.youtube_channel}
+                      onChange={(e) => setConfig({ ...config, youtube_channel: e.target.value })}
+                      placeholder="@TheoreticallyMedia"
+                      className="td-input-bare"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold tracking-wide text-slate-300">
+                    Reddit 社区
+                  </label>
+                  <div className="td-field">
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <input
+                      type="text"
+                      value={rdText}
+                      onChange={(e) => setRdText(e.target.value)}
+                      placeholder="aivideo, LocalLLaMA"
+                      className="td-input-bare"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* PAID ZONE */}
+            <div className="td-surface space-y-3 rounded-2xl p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-indigo-400" />
+                  <span className="text-xs font-bold text-white">付费采集源</span>
+                  <span className="rounded-full bg-slate-800/70 px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                    按次计费 · 留空不调用
+                  </span>
+                </div>
+                <span className="text-[11px] font-medium tabular-nums text-indigo-300">
+                  付费 {planEst.paid_calls} 次 · 约 ${planEst.estimated_usd.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="text-[11px] font-semibold tracking-wide text-slate-300">
+                      小红书关键词
+                    </label>
+                    <span className="text-[10px] tabular-nums text-slate-400">约 $0.01/个</span>
+                  </div>
+                  <div className="td-field">
+                    <Hash className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <input
+                      type="text"
+                      value={xhsText}
+                      onChange={(e) => setXhsText(e.target.value)}
+                      placeholder="AI视频教程"
+                      className="td-input-bare"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="text-[11px] font-semibold tracking-wide text-slate-300">
+                      抖音关键词
+                    </label>
+                    <span className="text-[10px] tabular-nums text-slate-400">$0.01/个</span>
+                  </div>
+                  <div className="td-field">
+                    <Zap className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <input
+                      type="text"
+                      value={dyText}
+                      onChange={(e) => setDyText(e.target.value)}
+                      placeholder="AI剪辑工作流"
+                      className="td-input-bare"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* X 对标账号 (Paid) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-1 text-[11px] font-semibold tracking-wide text-slate-300">
+                    <AtSign className="h-3 w-3 text-slate-400" />
+                    X 对标账号
+                  </label>
+                  <span className="text-[10px] tabular-nums text-slate-400">$0.00025/个</span>
+                </div>
+                <div className="td-field !flex-wrap !py-1.5">
+                  {config.benchmark_accounts.map((acc) => (
+                    <span
+                      key={acc}
+                      className="td-chip-cyan inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold transition"
+                    >
+                      <span>{acc.startsWith("@") ? acc : `@${acc}`}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          persistConfig(
+                            {
+                              ...config,
+                              benchmark_accounts: config.benchmark_accounts.filter((a) => a !== acc),
+                            },
+                            true
+                          )
+                        }
+                        className="ml-0.5 rounded-full p-0.5 opacity-60 transition hover:bg-rose-500/20 hover:text-rose-400 hover:opacity-100"
+                        title="移除账号"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                  {addingBench ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const v = newBenchAcc.trim();
+                        if (v) {
+                          const norm = v.startsWith("@") ? v : `@${v}`;
+                          if (!config.benchmark_accounts.includes(norm)) {
+                            persistConfig({ ...config, benchmark_accounts: [...config.benchmark_accounts, norm] }, true);
+                          }
+                        }
+                        setNewBenchAcc("");
+                        setAddingBench(false);
+                      }}
+                      className="td-field !min-h-[26px] !rounded-full !px-2.5"
+                    >
+                      <AtSign className="h-3 w-3 shrink-0 text-cyan-400" />
+                      <input
+                        autoFocus
+                        value={newBenchAcc}
+                        onChange={(e) => setNewBenchAcc(e.target.value)}
+                        onBlur={() => {
+                          const v = newBenchAcc.trim();
+                          if (v) {
+                            const norm = v.startsWith("@") ? v : `@${v}`;
+                            if (!config.benchmark_accounts.includes(norm)) {
+                              persistConfig({ ...config, benchmark_accounts: [...config.benchmark_accounts, norm] }, true);
+                            }
+                          }
+                          setNewBenchAcc("");
+                          setAddingBench(false);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setNewBenchAcc("");
+                            setAddingBench(false);
+                          }
+                        }}
+                        placeholder="handle"
+                        className="td-input-bare !w-24 !text-xs"
+                      />
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAddingBench(true)}
+                      className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-700/80 px-2.5 py-0.5 text-[11px] font-medium text-slate-400 transition hover:border-cyan-400/70 hover:bg-cyan-500/10 hover:text-cyan-300"
+                    >
+                      <Plus className="h-3 w-3" /> 添加账号
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -1032,91 +1179,6 @@ export function TopicDistillView({ onSendToStudio }: Props) {
             </div>
           </div>
 
-          {/* 对标账号 */}
-          <div className="min-w-[190px] flex-1">
-            <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-slate-400">
-              <AtSign className="h-3 w-3 text-cyan-400" />
-              对标账号（X）
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {config.benchmark_accounts.map((acc) => (
-                <span
-                  key={acc}
-                  className="td-chip-cyan inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition"
-                >
-                  <span>{acc.startsWith("@") ? acc : `@${acc}`}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      persistConfig(
-                        {
-                          ...config,
-                          benchmark_accounts: config.benchmark_accounts.filter((a) => a !== acc),
-                        },
-                        true
-                      )
-                    }
-                    className="ml-0.5 rounded-full p-0.5 opacity-60 transition hover:bg-rose-500/20 hover:text-rose-400 hover:opacity-100"
-                    title="移除账号"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </span>
-              ))}
-              {addingBench ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const v = newBenchAcc.trim();
-                    if (v) {
-                      const norm = v.startsWith("@") ? v : `@${v}`;
-                      if (!config.benchmark_accounts.includes(norm)) {
-                        persistConfig({ ...config, benchmark_accounts: [...config.benchmark_accounts, norm] }, true);
-                      }
-                    }
-                    setNewBenchAcc("");
-                    setAddingBench(false);
-                  }}
-                  className="td-field !min-h-[28px] !rounded-full !px-2.5"
-                >
-                  <AtSign className="h-3 w-3 shrink-0 text-cyan-400" />
-                  <input
-                    autoFocus
-                    value={newBenchAcc}
-                    onChange={(e) => setNewBenchAcc(e.target.value)}
-                    onBlur={() => {
-                      const v = newBenchAcc.trim();
-                      if (v) {
-                        const norm = v.startsWith("@") ? v : `@${v}`;
-                        if (!config.benchmark_accounts.includes(norm)) {
-                          persistConfig({ ...config, benchmark_accounts: [...config.benchmark_accounts, norm] }, true);
-                        }
-                      }
-                      setNewBenchAcc("");
-                      setAddingBench(false);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        setNewBenchAcc("");
-                        setAddingBench(false);
-                      }
-                    }}
-                    placeholder="handle"
-                    className="td-input-bare !w-24 !text-xs"
-                  />
-                </form>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setAddingBench(true)}
-                  className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-700/80 px-2.5 py-1 text-[11px] font-medium text-slate-400 transition hover:border-cyan-400/70 hover:bg-cyan-500/10 hover:text-cyan-300"
-                >
-                  <Plus className="h-3 w-3" /> 添加账号
-                </button>
-              )}
-            </div>
-          </div>
-
           {/* 这次要出 (Modern Steppers) */}
           <div>
             <div className="mb-2 text-[11px] font-semibold tracking-wide text-slate-400">这次要出</div>
@@ -1181,7 +1243,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
 
       {/* 6-Platform Metric Cards Row */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {snapshot.platform_cards.map((card) => {
+        {orderedPlatformCards.map((card) => {
           const isDashed = !card.connected;
           const accent = PLATFORM_CARD_ACCENT[card.key] ?? {
             bar: "from-indigo-500 to-cyan-400",
@@ -1730,127 +1792,235 @@ export function TopicDistillView({ onSendToStudio }: Props) {
               当前平台暂无采集素材。点击右上角「Monid 采集配置」填写对应关键词或账号后即可拉取。
             </div>
           ) : rawPlatform === "rd" || rawPlatform === "x" || rawPlatform === "cm" ? (
-            <div className="space-y-2">
-              {rawItems.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/75 p-3.5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-amber-400">#{idx + 1}</span>
-                      <span className="truncate text-sm font-medium text-white">{item.title}</span>
-                    </div>
-                    <div className="mt-1 text-[11px] text-slate-400">
-                      {rawPlatform === "rd"
-                        ? `r/${item.sub} · ${item.comments || 0} 评论`
-                        : rawPlatform === "x"
-                          ? `@${item.u} · ${item.date || ""} · ♥ ${fmtCn(item.likes)}`
-                          : `来自：${item.from || ""}`}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-3">
-                    <div className="text-right">
-                      <div className="text-sm font-bold text-white">
-                        {fmtCn(rawPlatform === "x" ? item.views : item.likes)}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        {RAW_PLATFORM_META[rawPlatform].metricLabel}
-                      </div>
-                    </div>
-                    {item.url && (
+            <div className="space-y-2.5">
+              {rawItems.map((item, idx) => {
+                const thumb = resolveItemThumb(item);
+                const isPulling = Boolean(item.url && pullingUrl === item.url);
+                const isPulled = Boolean(item.url && pulledUrls[item.url]);
+                return (
+                  <div
+                    key={idx}
+                    className="td-surface flex items-center justify-between gap-4 rounded-2xl p-3.5 transition hover:border-indigo-500/40"
+                  >
+                    {thumb && (
                       <a
-                        href={item.url}
+                        href={item.url || "#"}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-lg border border-slate-700 p-1.5 text-slate-400 hover:text-white"
+                        className="group relative h-16 w-28 shrink-0 overflow-hidden rounded-xl bg-slate-900"
                       >
-                        <ExternalLink className="h-3.5 w-3.5" />
+                        <img
+                          src={thumb}
+                          alt={item.title || ""}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        />
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition group-hover:opacity-100">
+                          <Play className="h-5 w-5 fill-white text-white drop-shadow" />
+                        </div>
                       </a>
                     )}
+                    <div className="min-w-0 flex-1">
+                      <a
+                        href={item.url || "#"}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-2 hover:text-indigo-400"
+                      >
+                        <span className="shrink-0 text-xs font-bold text-indigo-400">#{idx + 1}</span>
+                        <span className="truncate text-sm font-semibold text-white">{item.title}</span>
+                      </a>
+                      <div className="mt-1 text-[11px] text-slate-400">
+                        {rawPlatform === "rd"
+                          ? `r/${item.sub} · ${item.comments || 0} 评论`
+                          : rawPlatform === "x"
+                            ? `@${item.u} · ${item.date || ""} · ♥ ${fmtCn(item.likes)}`
+                            : `来自：${item.from || ""}`}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2.5">
+                      <div className="text-right">
+                        <div className="text-sm font-bold tabular-nums text-white">
+                          {fmtCn(rawPlatform === "x" ? item.views : item.likes)}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {RAW_PLATFORM_META[rawPlatform].metricLabel}
+                        </div>
+                      </div>
+                      {rawPlatform === "x" && item.url && (
+                        <button
+                          type="button"
+                          disabled={pullingUrl !== null}
+                          onClick={() => handlePullRawVideo(item)}
+                          title="拉取视频到本地素材库"
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                            isPulled
+                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                              : "border-slate-700/80 text-slate-300 hover:border-indigo-500/50 hover:text-indigo-300"
+                          }`}
+                        >
+                          {isPulling ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : isPulled ? (
+                            <Check className="h-3 w-3" />
+                          ) : (
+                            <Download className="h-3 w-3" />
+                          )}
+                          {isPulled ? "已拉取" : "拉取"}
+                        </button>
+                      )}
+                      {item.url && (
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="跳转原平台查看"
+                          className="rounded-lg border border-slate-700/80 p-1.5 text-slate-400 transition hover:border-indigo-500/50 hover:text-indigo-300"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {rawItems.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-4 transition hover:border-slate-700"
-                >
-                  <div>
-                    <div className="mb-2 flex items-center justify-between text-[11px]">
-                      <span className="rounded bg-slate-800 px-2 py-0.5 font-bold text-amber-300">
-                        #{idx + 1}
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {rawItems.map((item, idx) => {
+                const thumb = resolveItemThumb(item);
+                const isPulling = Boolean(item.url && pullingUrl === item.url);
+                const isPulled = Boolean(item.url && pulledUrls[item.url]);
+                return (
+                  <div
+                    key={idx}
+                    className="td-surface group flex flex-col overflow-hidden rounded-2xl transition duration-200 hover:-translate-y-0.5 hover:border-indigo-500/45"
+                  >
+                    {/* Clickable Video Cover -> Jump to Original Platform */}
+                    <a
+                      href={item.url || "#"}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="relative block aspect-video w-full overflow-hidden bg-slate-900"
+                    >
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={item.title || ""}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-indigo-950/90 via-slate-900 to-slate-950 text-slate-400">
+                          <Film className="h-7 w-7 opacity-50" />
+                          <span className="mt-1.5 text-[11px] opacity-65">点击前往原平台播放</span>
+                        </div>
+                      )}
+                      {/* Top-left rank badge */}
+                      <span className="absolute left-2 top-2 inline-flex h-6 min-w-[24px] items-center justify-center rounded-md bg-black/75 px-1.5 text-xs font-bold tabular-nums text-white backdrop-blur-sm">
+                        {idx + 1}
                       </span>
-                      <div className="flex items-center gap-2 text-slate-400">
-                        {item.dur ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Film className="h-3 w-3" />
-                            {formatDuration(item.dur)}
-                          </span>
-                        ) : null}
-                        {item.url && (
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="hover:text-amber-300"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
+                      {/* Bottom-right duration pill */}
+                      {item.dur ? (
+                        <span className="absolute bottom-2 right-2 rounded-md bg-black/80 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white backdrop-blur-sm">
+                          {formatDuration(item.dur)}
+                        </span>
+                      ) : null}
+                      {/* Hover Play Overlay */}
+                      <div className="absolute inset-0 flex items-center justify-center bg-black/25 opacity-0 transition group-hover:opacity-100">
+                        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/65 text-white shadow-lg backdrop-blur-sm">
+                          <Play className="ml-0.5 h-5 w-5 fill-white" />
+                        </span>
+                      </div>
+                    </a>
+
+                    {/* Card Body */}
+                    <div className="flex flex-1 flex-col justify-between p-3.5">
+                      <div>
+                        <a
+                          href={item.url || "#"}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="line-clamp-2 text-[13px] font-bold leading-snug text-white transition hover:text-indigo-400"
+                        >
+                          {item.title || "(无标题)"}
+                        </a>
+                        {item.open && (
+                          <div className="mt-2 line-clamp-2 rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-2 py-1.5 text-[11px] leading-relaxed text-cyan-200">
+                            <span className="font-semibold">开头：</span>
+                            {item.open}
+                          </div>
+                        )}
+                        {(rawPlatform === "xhs" || rawPlatform === "dy") && (
+                          <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
+                            <span className="rounded bg-slate-800/80 px-1.5 py-0.5 text-slate-300">
+                              赞 {fmtCn(item.likes)}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 ${
+                                Number(item.collects || 0) > Number(item.likes || 0)
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : "bg-slate-800/80 text-slate-300"
+                              }`}
+                            >
+                              藏 {fmtCn(item.collects)}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 ${
+                                Number(item.comments || 0) > Number(item.likes || 0)
+                                  ? "bg-orange-500/20 text-orange-300"
+                                  : "bg-slate-800/80 text-slate-300"
+                              }`}
+                            >
+                              评 {fmtCn(item.comments)}
+                            </span>
+                          </div>
                         )}
                       </div>
-                    </div>
-                    <div className="line-clamp-2 text-sm font-semibold text-white">
-                      {item.title || "(无标题)"}
-                    </div>
-                    {item.open && (
-                      <div className="mt-2 rounded-lg border border-cyan-500/20 bg-cyan-500/10 p-2 text-[11px] leading-relaxed text-cyan-200">
-                        <span className="font-semibold">开头字幕：</span>
-                        {item.open}
+
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-800/70 pt-2.5 text-xs">
+                        <div className="min-w-0 truncate">
+                          <span className="font-bold tabular-nums text-white">
+                            {fmtCn(rawPlatform === "xhs" || rawPlatform === "dy" ? item.likes : item.views)}
+                          </span>{" "}
+                          <span className="text-[11px] text-slate-400">
+                            {RAW_PLATFORM_META[rawPlatform].metricLabel}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="max-w-[82px] truncate text-[11px] tabular-nums text-slate-400">
+                            {item.date || item.ch || ""}
+                          </span>
+                          {item.url && (
+                            <button
+                              type="button"
+                              disabled={pullingUrl !== null}
+                              onClick={() => handlePullRawVideo(item)}
+                              title="下载视频到本地素材库（支持剪辑/拆解）"
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition ${
+                                isPulled
+                                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                                  : "border-slate-700/80 text-slate-300 hover:border-indigo-500/50 hover:text-indigo-300"
+                              }`}
+                            >
+                              {isPulling ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : isPulled ? (
+                                <Check className="h-3 w-3" />
+                              ) : (
+                                <Download className="h-3 w-3" />
+                              )}
+                              {isPulled ? "已拉" : "拉取"}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    )}
-                    {(rawPlatform === "xhs" || rawPlatform === "dy") && (
-                      <div className="mt-2 flex flex-wrap gap-1.5 text-[10px]">
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">
-                          赞 {fmtCn(item.likes)}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 ${
-                            Number(item.collects || 0) > Number(item.likes || 0)
-                              ? "bg-emerald-500/20 text-emerald-300"
-                              : "bg-slate-800 text-slate-300"
-                          }`}
-                        >
-                          藏 {fmtCn(item.collects)}
-                        </span>
-                        <span
-                          className={`rounded px-1.5 py-0.5 ${
-                            Number(item.comments || 0) > Number(item.likes || 0)
-                              ? "bg-orange-500/20 text-orange-300"
-                              : "bg-slate-800 text-slate-300"
-                          }`}
-                        >
-                          评 {fmtCn(item.comments)}
-                        </span>
-                      </div>
-                    )}
+                    </div>
                   </div>
-                  <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-xs">
-                    <span className="font-bold text-amber-300">
-                      {fmtCn(rawPlatform === "xhs" || rawPlatform === "dy" ? item.likes : item.views)}{" "}
-                      <span className="font-normal text-slate-400">
-                        {RAW_PLATFORM_META[rawPlatform].metricLabel}
-                      </span>
-                    </span>
-                    <span className="truncate text-[11px] text-slate-400">
-                      {item.ch || item.date || ""}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

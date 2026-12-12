@@ -68,8 +68,30 @@ export const api = {
     shares?: number;
     collects?: number;
     views?: number;
+    download_video?: boolean;
   }) =>
     request<VideoItem>("/api/videos/import-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  pullVideoFromUrl: (payload: {
+    url: string;
+    direct_video_url?: string;
+    platform?: string;
+    title?: string;
+    author?: string;
+    category?: string;
+    description?: string;
+    tags?: string[];
+    likes?: number;
+    comments?: number;
+    shares?: number;
+    collects?: number;
+    views?: number;
+  }) =>
+    request<VideoItem>("/api/videos/pull-url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
