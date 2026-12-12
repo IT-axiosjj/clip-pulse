@@ -13,7 +13,7 @@ from typing import Any, Optional
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.database import (
@@ -27,12 +27,16 @@ from app.database import (
     ensure_dirs,
     get_ai_settings,
     get_conn,
+    get_latest_topic_snapshot,
     get_radar_settings,
+    get_topic_distill_config,
     get_video_row,
     init_db,
     row_to_video_dict,
     save_ai_settings,
     save_radar_settings,
+    save_topic_distill_config,
+    save_topic_snapshot,
     utc_now_iso,
 )
 from app.models import (
@@ -41,9 +45,15 @@ from app.models import (
     AutoEditRequest,
     DualPlatformExportRequest,
     KeywordSearchRequest,
+    MonidBalanceRequest,
     RadarConfigModel,
     RadarImportRequest,
     RecipeCreateRequest,
+    TopicDistillCollectRequest,
+    TopicDistillConfigModel,
+    TopicDistillGenerateRequest,
+    TopicDraftRequest,
+    TopicMarkDoneRequest,
     VideoImportLinkRequest,
     VideoUpdateRequest,
     WatchKeywordCreateRequest,
@@ -51,7 +61,9 @@ from app.models import (
 from app.services.ai_director_service import plan_ai_director_edit
 from app.services.analyzer_service import analyze_video
 from app.services.ffmpeg_service import (
+    SUPPORTED_AUDIO_EXTENSIONS,
     VALID_BGM_PRESETS,
+    VALID_CAMERA_MOTIONS,
     VALID_TRANSITIONS,
     detect_scene_cuts,
     detect_silences,
@@ -59,6 +71,7 @@ from app.services.ffmpeg_service import (
     generate_demo_video,
     generate_thumbnail,
     get_ffmpeg_bin,
+    normalize_audio_to_m4a,
     probe_video,
     render_auto_edit,
     render_multi_clip_edit,
@@ -68,6 +81,14 @@ from app.services.radar_service import (
     purge_dirty_xhs_trends,
     search_keyword_hot_videos,
     sync_hot_billboards,
+)
+from app.services.topic_distill_service import (
+    build_sample_snapshot,
+    check_monid_balance,
+    collect_from_monid,
+    distill_topics_from_snapshot,
+    estimate_plan_cost,
+    generate_topic_draft,
 )
 
 
@@ -1136,6 +1157,47 @@ def run_dual_platform_export(req: DualPlatformExportRequest) -> list[dict[str, A
     return [dy_job, xhs_job]
 
 
+def _save_and_validate_bgm(bgm_file: UploadFile, prefix: str, batch_id: str) -> Path:
+    filename = bgm_file.filename or ""
+    b_ext = Path(filename).suffix.lower()
+    if b_ext not in SUPPORTED_AUDIO_EXTENSIONS:
+        supported_label = " / ".join(ext.lstrip(".").upper() for ext in SUPPORTED_AUDIO_EXTENSIONS[:12])
+        raise HTTPException(
+            status_code=400,
+            detail=f"不支持的音乐格式：{filename or '未知文件'}。支持 {supported_label} 等常见音频格式",
+        )
+    temp_path = BGM_DIR / f"{prefix}-{batch_id}{b_ext}"
+    with temp_path.open("wb") as bf:
+        shutil.copyfileobj(bgm_file.file, bf)
+    meta = probe_video(temp_path)
+    if not meta.get("has_audio"):
+        temp_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=400,
+            detail=f"无法解析音频轨道，请确认音乐文件未损坏：{filename}",
+        )
+    return temp_path
+
+
+@app.post("/api/edit/bgm/preview")
+async def preview_custom_bgm(bgm_file: UploadFile = File(...)):
+    batch_id = uuid.uuid4().hex[:8]
+    raw_path: Path | None = None
+    out_path: Path | None = None
+    try:
+        raw_path = _save_and_validate_bgm(bgm_file, "preview-raw", batch_id)
+        out_path = BGM_DIR / f"preview-out-{batch_id}.m4a"
+        if not normalize_audio_to_m4a(raw_path, out_path, max_duration=90.0):
+            raise HTTPException(status_code=400, detail="音乐转码试听失败，请检查文件是否损坏")
+        data = out_path.read_bytes()
+        return Response(content=data, media_type="audio/mp4")
+    finally:
+        if raw_path and raw_path.exists():
+            raw_path.unlink(missing_ok=True)
+        if out_path and out_path.exists():
+            out_path.unlink(missing_ok=True)
+
+
 @app.get("/api/edit/bgm/{preset}")
 def preview_builtin_bgm(preset: str):
     if preset not in VALID_BGM_PRESETS:
@@ -1158,6 +1220,7 @@ async def run_multi_clip_auto_edit(
     clip_durations: str = Form(""),
     remove_silence: bool = Form(True),
     anti_jump_cut: bool = Form(True),
+    camera_motion: str = Form("static"),
     transition: str = Form("fade"),
     bgm_preset: str = Form("none"),
     bgm_mode: str = Form("duck"),
@@ -1201,12 +1264,8 @@ async def run_multi_clip_auto_edit(
 
         resolved_bgm: Path | None = None
         if bgm_file and bgm_file.filename:
-            b_ext = Path(bgm_file.filename).suffix.lower() or ".mp3"
-            if b_ext in (".mp3", ".wav", ".m4a", ".aac", ".ogg"):
-                temp_bgm_path = BGM_DIR / f"custom-{batch_id}{b_ext}"
-                with temp_bgm_path.open("wb") as bf:
-                    shutil.copyfileobj(bgm_file.file, bf)
-                resolved_bgm = temp_bgm_path
+            temp_bgm_path = _save_and_validate_bgm(bgm_file, "custom", batch_id)
+            resolved_bgm = temp_bgm_path
         elif bgm_preset in VALID_BGM_PRESETS:
             resolved_bgm = ensure_builtin_bgm(BGM_DIR, bgm_preset)
 
@@ -1230,6 +1289,7 @@ async def run_multi_clip_auto_edit(
             speed=speed,
             max_sec_per_clip=max_sec_per_clip,
             clip_max_durations=parsed_clip_durs,
+            camera_motion=camera_motion if camera_motion in VALID_CAMERA_MOTIONS else "static",
             remove_silence=remove_silence,
             anti_jump_cut=anti_jump_cut,
             transition=transition,
@@ -1328,24 +1388,23 @@ async def run_ai_director_auto_edit(
 
         ordered_paths: list[Path] = []
         ordered_windows: list[tuple[float, float]] = []
+        ordered_motions: list[str] = []
         for item in plan["clip_plan"]:
             ci = int(item["clip_index"])
             if 0 <= ci < len(saved_paths):
                 ordered_paths.append(saved_paths[ci])
                 ordered_windows.append((float(item["start"]), float(item["end"])))
+                ordered_motions.append(str(item.get("camera_motion") or "push_in"))
 
         if not ordered_paths:
             ordered_paths = saved_paths
             ordered_windows = [(0.0, 4.0) for _ in saved_paths]
+            ordered_motions = ["push_in" for _ in saved_paths]
 
         resolved_bgm: Path | None = None
         if bgm_file and bgm_file.filename:
-            b_ext = Path(bgm_file.filename).suffix.lower() or ".mp3"
-            if b_ext in (".mp3", ".wav", ".m4a", ".aac", ".ogg"):
-                temp_bgm_path = BGM_DIR / f"ai-bgm-{batch_id}{b_ext}"
-                with temp_bgm_path.open("wb") as bf:
-                    shutil.copyfileobj(bgm_file.file, bf)
-                resolved_bgm = temp_bgm_path
+            temp_bgm_path = _save_and_validate_bgm(bgm_file, "ai-bgm", batch_id)
+            resolved_bgm = temp_bgm_path
         elif plan.get("bgm_preset") in ("upbeat_pop", "chill_lofi", "tech_pulse"):
             resolved_bgm = ensure_builtin_bgm(BGM_DIR, plan["bgm_preset"])
 
@@ -1359,8 +1418,9 @@ async def run_ai_director_auto_edit(
             aspect_ratio=plan["aspect_ratio"],
             speed=float(plan["speed"]),
             clip_windows=ordered_windows,
+            clip_motions=ordered_motions,
             remove_silence=False,
-            anti_jump_cut=True,
+            anti_jump_cut=False,
             transition=plan["transition"],
             bgm_path=resolved_bgm,
             bgm_mode=plan["bgm_mode"],
@@ -1806,6 +1866,115 @@ def import_radar_item_to_library(req: RadarImportRequest) -> dict[str, Any]:
         return row_to_video_dict(row, False)
     finally:
         conn.close()
+
+
+# ============================================================
+# Viral Topic Distill Module (爆款选题蒸馏工作台)
+# ============================================================
+
+
+@app.get("/api/topics/config")
+def api_get_topic_config() -> dict[str, Any]:
+    cfg = get_topic_distill_config()
+    return {
+        "config": cfg,
+        "plan_estimate": estimate_plan_cost(cfg),
+    }
+
+
+@app.put("/api/topics/config")
+def api_save_topic_config(req: TopicDistillConfigModel) -> dict[str, Any]:
+    saved = save_topic_distill_config(req.model_dump())
+    return {
+        "config": saved,
+        "plan_estimate": estimate_plan_cost(saved),
+    }
+
+
+@app.post("/api/topics/monid/balance")
+async def api_check_monid_balance(req: MonidBalanceRequest) -> dict[str, Any]:
+    cfg = get_topic_distill_config()
+    key = (req.api_key if req.api_key is not None else cfg.get("monid_api_key", "")) or ""
+    return await check_monid_balance(key)
+
+
+@app.get("/api/topics/snapshot")
+def api_get_topic_snapshot() -> dict[str, Any]:
+    cfg = get_topic_distill_config()
+    snap = get_latest_topic_snapshot()
+    if not snap:
+        sample = build_sample_snapshot(cfg)
+        snap = save_topic_snapshot("sample-default", "sample", sample)
+    else:
+        snap["plan_estimate"] = estimate_plan_cost(cfg)
+    return snap
+
+
+@app.post("/api/topics/load-sample")
+def api_load_topic_sample() -> dict[str, Any]:
+    cfg = get_topic_distill_config()
+    sample = build_sample_snapshot(cfg)
+    return save_topic_snapshot("sample-default", "sample", sample)
+
+
+@app.post("/api/topics/collect")
+async def api_collect_topics(req: TopicDistillCollectRequest) -> dict[str, Any]:
+    if req.config is not None:
+        cfg = save_topic_distill_config(req.config.model_dump())
+    else:
+        cfg = get_topic_distill_config()
+    try:
+        snapshot = await collect_from_monid(cfg)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return save_topic_snapshot("latest-live", "live", snapshot)
+
+
+@app.post("/api/topics/distill")
+async def api_distill_topics(req: TopicDistillGenerateRequest) -> dict[str, Any]:
+    cfg = get_topic_distill_config()
+    snap = get_latest_topic_snapshot()
+    if not snap:
+        snap = build_sample_snapshot(cfg)
+    updated = await distill_topics_from_snapshot(
+        snap,
+        cfg,
+        use_monid_gemini=req.use_monid_gemini,
+        focus_note=req.focus_note,
+    )
+    snap_id = str(snap.get("snapshot_id") or "latest-live")
+    mode = str(snap.get("mode") or "sample")
+    return save_topic_snapshot(snap_id, mode, updated)
+
+
+@app.post("/api/topics/draft")
+async def api_generate_topic_draft(req: TopicDraftRequest) -> dict[str, Any]:
+    cfg = get_topic_distill_config()
+    snap = get_latest_topic_snapshot()
+    if not snap:
+        snap = build_sample_snapshot(cfg)
+    topic = next((t for t in snap.get("topics", []) if t.get("id") == req.topic_id), None)
+    if not topic:
+        raise HTTPException(status_code=404, detail="未找到指定选题")
+    return await generate_topic_draft(topic, req.draft_type, cfg)
+
+
+@app.post("/api/topics/mark-done")
+def api_mark_topic_done(req: TopicMarkDoneRequest) -> dict[str, Any]:
+    snap = get_latest_topic_snapshot()
+    if not snap:
+        raise HTTPException(status_code=404, detail="尚无选题快照")
+    found = False
+    for t in snap.get("topics", []):
+        if t.get("id") == req.topic_id:
+            t["done"] = bool(req.done)
+            found = True
+            break
+    if not found:
+        raise HTTPException(status_code=404, detail="未找到指定选题")
+    snap_id = str(snap.get("snapshot_id") or "sample-default")
+    mode = str(snap.get("mode") or "sample")
+    return save_topic_snapshot(snap_id, mode, snap)
 
 
 # Serve built React frontend for unified PC Web & Desktop mode when dist/ exists

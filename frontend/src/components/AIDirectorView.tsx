@@ -14,6 +14,11 @@ import {
   Layers,
 } from "lucide-react";
 import { api } from "../api";
+import {
+  AUDIO_FILE_ACCEPT,
+  SUPPORTED_AUDIO_SUMMARY,
+  isSupportedAudioFile,
+} from "../audioFormats";
 import type { AIDirectorPlan, EditJobItem } from "../types";
 
 interface AIDirectorViewProps {
@@ -29,19 +34,19 @@ function formatSize(bytes: number): string {
 const PROMPT_PRESETS = [
   {
     label: "抖音 15s 爆款快切",
-    prompt: "帮我剪成一条 15 秒抖音强节奏快切爆款，自动挑最高能画面放前 3 秒，配霓虹吸睛标题和轻快音乐",
+    prompt: "帮我剪成一条 15 秒抖音强节奏快切爆款，开场推镜头特写，中段右横移，配霓虹吸睛标题和轻快音乐",
   },
   {
     label: "小红书 3:4 氛围种草",
-    prompt: "帮我剪成 18 秒小红书 3:4 舒缓氛围种草合集，柔和叠化转场，杂志风标题卡片和轻音乐铺底",
+    prompt: "帮我剪成 18 秒小红书 3:4 舒缓氛围种草合集，移焦开场接缓慢拉镜头，杂志风标题卡片和轻音乐铺底",
   },
   {
     label: "10s 纯音乐卡点切片",
-    prompt: "帮我剪成 10 秒纯音乐卡点高能引流切片，静音原声，闪白转场快节奏",
+    prompt: "帮我剪成 10 秒纯音乐卡点高能引流切片，冲击变焦开场配手持质感，静音原声，闪白转场快节奏",
   },
   {
     label: "横屏 16:9 数码评测",
-    prompt: "帮我剪成 20 秒数码科技干货横屏 16:9 评测混剪，左滑切镜，黑金极简标题与科技脉冲配乐",
+    prompt: "帮我剪成 20 秒数码科技干货横屏 16:9 评测混剪，推镜头展示细节与左滑切镜，黑金极简标题与科技脉冲配乐",
   },
 ];
 
@@ -216,14 +221,30 @@ export function AIDirectorView({ jobs, onJobCreated }: AIDirectorViewProps) {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-500/50">
+                <label
+                  title={`支持 ${SUPPORTED_AUDIO_SUMMARY}`}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-500/50"
+                >
                   <Music className="h-3.5 w-3.5 text-cyan-400" />
                   {bgmFile ? bgmFile.name.slice(0, 12) : "选 BGM"}
                   <input
                     type="file"
-                    accept="audio/*,.mp3,.wav,.m4a"
+                    accept={AUDIO_FILE_ACCEPT}
                     className="hidden"
-                    onChange={(e) => setBgmFile(e.target.files?.[0] || null)}
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0] || null;
+                      e.target.value = "";
+                      if (!picked) {
+                        setBgmFile(null);
+                        return;
+                      }
+                      if (!isSupportedAudioFile(picked)) {
+                        setError(`不支持的音乐格式：${picked.name}。支持 ${SUPPORTED_AUDIO_SUMMARY}`);
+                        return;
+                      }
+                      setError("");
+                      setBgmFile(picked);
+                    }}
                   />
                 </label>
                 <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500">
@@ -340,11 +361,16 @@ export function AIDirectorView({ jobs, onJobCreated }: AIDirectorViewProps) {
                     key={`${step.clip_index}-${idx}`}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-xs"
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
                         镜头 {idx + 1}
                       </span>
                       <span className="font-semibold text-amber-400">{step.role}</span>
+                      {step.camera_motion_label && (
+                        <span className="rounded-md bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-medium text-purple-300">
+                          {step.camera_motion_label}
+                        </span>
+                      )}
                       <span className="text-white">{step.filename}</span>
                     </div>
                     <span className="flex items-center gap-1 font-mono text-cyan-300">

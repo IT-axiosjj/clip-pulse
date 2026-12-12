@@ -8,7 +8,58 @@ from typing import Any
 import httpx
 
 from app.database import get_ai_settings
-from app.services.ffmpeg_service import extract_clip_highlight_window
+from app.services.ffmpeg_service import (
+    AUTO_CINEMATIC_SEQUENCE,
+    VALID_CAMERA_MOTIONS,
+    extract_clip_highlight_window,
+)
+
+CAMERA_MOTION_LABELS = {
+    "static": "固定镜头",
+    "auto_cinematic": "电影感自动运镜",
+    "push_in": "推镜头",
+    "pull_out": "拉镜头",
+    "pan_right": "右横移/摇镜头",
+    "pan_left": "左横移/摇镜头",
+    "tilt_up": "仰拍/升降上升",
+    "tilt_down": "俯拍/升降下降",
+    "handheld": "手持跟拍质感",
+    "focus_pull": "移焦柔焦合焦",
+    "crash_zoom": "冲击变焦",
+}
+
+
+def _extract_prompt_motions(text: str) -> list[str]:
+    """Extract ordered camera motion intents mentioned in user's Chinese prompt."""
+    found: list[tuple[int, str]] = []
+    rules = [
+        (("推镜头", "推近", "缓慢推进", "推拉特写"), "push_in"),
+        (("拉镜头", "后拉", "拉远", "露出全景"), "pull_out"),
+        (("右横移", "向右平移", "向右摇", "横移", "摇镜头", "左向右"), "pan_right"),
+        (("左横移", "向左平移", "向左摇"), "pan_left"),
+        (("仰拍", "仰起", "升降", "升高", "俯仰", "从下往上"), "tilt_up"),
+        (("俯拍", "从上往下", "俯扫"), "tilt_down"),
+        (("手持", "轻微晃动", "纪录片", "跟拍"), "handheld"),
+        (("移焦", "虚化", "柔焦", "合焦", "景深"), "focus_pull"),
+        (("希区柯克", "变焦", "冲击"), "crash_zoom"),
+        (("固定镜头", "三脚架", "不动"), "static"),
+    ]
+    for keywords, motion_id in rules:
+        best_pos = -1
+        for kw in keywords:
+            pos = text.find(kw)
+            if pos != -1 and (best_pos == -1 or pos < best_pos):
+                best_pos = pos
+        if best_pos != -1:
+            found.append((best_pos, motion_id))
+
+    found.sort(key=lambda x: x[0])
+    # Deduplicate preserving prompt order
+    motions: list[str] = []
+    for _, mid in found:
+        if mid not in motions:
+            motions.append(mid)
+    return motions
 
 
 def _parse_prompt_intent(prompt: str, num_clips: int) -> dict[str, Any]:
@@ -73,6 +124,11 @@ def _parse_prompt_intent(prompt: str, num_clips: int) -> dict[str, Any]:
         else ("先码住慢慢看 · 评论区交流" if is_xhs else "点赞收藏 · 精彩画面不错过")
     )
 
+    prompt_motions = _extract_prompt_motions(text)
+    default_motion = prompt_motions[0] if len(prompt_motions) == 1 else (
+        "auto_cinematic" if not prompt_motions else prompt_motions[0]
+    )
+
     return {
         "target_platform": platform,
         "aspect_ratio": aspect_ratio,
@@ -81,9 +137,11 @@ def _parse_prompt_intent(prompt: str, num_clips: int) -> dict[str, Any]:
         "bgm_preset": bgm_preset,
         "bgm_mode": bgm_mode,
         "overlay_style": overlay_style,
+        "camera_motion": default_motion,
+        "prompt_motions": prompt_motions,
         "target_total_seconds": target_total,
         "per_clip_target": per_clip_target,
-        "title": f"AI导演成片 · {short_topic[:12]}",
+        "title": f"AI成片 · {short_topic[:12]}",
         "headline": headline,
         "caption": caption,
     }
@@ -124,8 +182,8 @@ async def _try_llm_director_plan(
         "bgm_preset('upbeat_pop'|'chill_lofi'|'tech_pulse'|'none'), bgm_mode('duck'|'music_only'), "
         "overlay_style('douyin_neon'|'xhs_editorial'|'minimal_gold'|'none'), "
         "title(字符串,18字内), headline(顶部钩子大字,16字内), caption(底部引导金句,18字内), "
-        "director_note(60字内说明剪辑思路), "
-        "clip_plan(数组，每项含 clip_index, start, end, role, reason；可重排顺序把最高能片段放第一段做黄金3秒)。\n\n"
+        "director_note(60字内说明剪辑与运镜思路), "
+        "clip_plan(数组，每项含 clip_index, start, end, role, camera_motion('static'|'push_in'|'pull_out'|'pan_right'|'pan_left'|'tilt_up'|'tilt_down'|'handheld'|'focus_pull'|'crash_zoom'), reason；可重排顺序把最高能片段放第一段做黄金3秒)。\n\n"
         f"用户指令：{prompt or '制作一条高完播率爆款混剪'}\n"
         f"片段探测特征：{json.dumps(compact_profiles, ensure_ascii=False)}"
     )
@@ -164,6 +222,9 @@ async def _try_llm_director_plan(
                     dur = clip_profiles[ci]["duration"]
                     st = max(0.0, min(float(item.get("start", 0.0)), max(0.0, dur - 0.5)))
                     en = max(st + 0.5, min(float(item.get("end", dur)), dur))
+                    cm = str(item.get("camera_motion") or "push_in")
+                    if cm not in VALID_CAMERA_MOTIONS:
+                        cm = "push_in"
                     valid_plan.append(
                         {
                             "clip_index": ci,
@@ -171,6 +232,8 @@ async def _try_llm_director_plan(
                             "start": round(st, 2),
                             "end": round(en, 2),
                             "role": str(item.get("role") or "高光段"),
+                            "camera_motion": cm,
+                            "camera_motion_label": CAMERA_MOTION_LABELS.get(cm, "推镜头"),
                             "reason": str(item.get("reason") or "AI 选定高光片段"),
                             "energy_score": clip_profiles[ci]["energy_score"],
                         }
@@ -225,8 +288,14 @@ async def plan_ai_director_edit(
     # 2. Local smart director: sort highest-energy clip to the front as the Golden 3s Hook
     ordered = sorted(profiles, key=lambda c: c["energy_score"], reverse=True)
     roles = ["黄金前3秒 Hook", "痛点/场景承接", "核心高光展示", "情绪高潮/对比", "收尾引导 CTA"]
+    prompt_motions: list[str] = intent.get("prompt_motions") or []
     clip_plan = []
     for pos, c in enumerate(ordered):
+        if prompt_motions:
+            cm = prompt_motions[pos % len(prompt_motions)]
+        else:
+            cm = AUTO_CINEMATIC_SEQUENCE[pos % len(AUTO_CINEMATIC_SEQUENCE)]
+        cm_label = CAMERA_MOTION_LABELS.get(cm, "推镜头")
         clip_plan.append(
             {
                 "clip_index": c["clip_index"],
@@ -234,15 +303,18 @@ async def plan_ai_director_edit(
                 "start": c["best_start"],
                 "end": c["best_end"],
                 "role": roles[pos % len(roles)],
+                "camera_motion": cm,
+                "camera_motion_label": cm_label,
                 "reason": (
-                    f"画面/音频活跃度 {c['energy_score']} 分，"
-                    f"自动锁定高光区间 {c['best_start']:.1f}s-{c['best_end']:.1f}s"
-                    + ("（置顶做黄金前 3 秒钩子）" if pos == 0 else "")
+                    f"活跃度 {c['energy_score']} 分 · 运镜「{cm_label}」· "
+                    f"高光区间 {c['best_start']:.1f}s-{c['best_end']:.1f}s"
+                    + ("（黄金前 3 秒钩子）" if pos == 0 else "")
                 ),
                 "energy_score": c["energy_score"],
             }
         )
 
+    motion_summary = " → ".join(CAMERA_MOTION_LABELS.get(x["camera_motion"], x["camera_motion"]) for x in clip_plan[:4])
     fallback_plan: dict[str, Any] = {
         "mode": "local_smart",
         "prompt": prompt or "自动挑高光剪辑成爆款短视频",
@@ -253,13 +325,14 @@ async def plan_ai_director_edit(
         "bgm_preset": intent["bgm_preset"],
         "bgm_mode": intent["bgm_mode"],
         "overlay_style": intent["overlay_style"],
+        "camera_motion": intent["camera_motion"],
         "title": intent["title"],
         "headline": intent["headline"],
         "caption": intent["caption"],
         "director_note": (
-            f"已基于指令自动匹配「{'抖音' if intent['target_platform'] == 'douyin' else '小红书'} {intent['aspect_ratio']}」风格，"
-            f"将画面/音频能量最高的片段（{ordered[0]['filename']}，{ordered[0]['energy_score']}分）自动置顶做黄金前 3 秒钩子，"
-            f"并为每段精准截取高光时间窗，搭配 {intent['speed']}x 节奏与自动配乐。"
+            f"已匹配「{'抖音' if intent['target_platform'] == 'douyin' else '小红书'} {intent['aspect_ratio']}」风格，"
+            f"自动规划电影感运镜（{motion_summary}），将高能片段（{ordered[0]['filename']}）置顶做黄金前 3 秒钩子，"
+            f"搭配 {intent['speed']}x 节奏与自动配乐。"
         ),
         "clip_plan": clip_plan,
     }

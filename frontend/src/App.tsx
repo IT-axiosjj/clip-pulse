@@ -25,6 +25,7 @@ import {
   Moon,
   Pencil,
   RotateCcw,
+  Lightbulb,
 } from "lucide-react";
 import { api } from "./api";
 import type {
@@ -41,8 +42,9 @@ import { StudioView } from "./components/StudioView";
 import { RecipesView } from "./components/RecipesView";
 import { SettingsView } from "./components/SettingsView";
 import { RadarView } from "./components/RadarView";
+import { TopicDistillView } from "./components/TopicDistillView";
 
-type NavKey = "hub" | "radar" | "analyzer" | "studio" | "recipes" | "settings";
+type NavKey = "topics" | "hub" | "radar" | "analyzer" | "studio" | "recipes" | "settings";
 
 function formatNumber(n: number): string {
   if (n >= 10000) return `${(n / 10000).toFixed(1)}w`;
@@ -197,6 +199,7 @@ export default function App() {
   }
 
   const navItems: Array<{ key: NavKey; label: string; icon: React.ReactNode }> = [
+    { key: "topics", label: "爆款选题", icon: <Lightbulb className="h-4 w-4" /> },
     { key: "radar", label: "热门与搜热", icon: <Radar className="h-4 w-4" /> },
     { key: "studio", label: "剪辑工坊", icon: <Scissors className="h-4 w-4" /> },
     { key: "hub", label: "素材库", icon: <LayoutGrid className="h-4 w-4" /> },
@@ -612,6 +615,18 @@ export default function App() {
             </div>
             )}
           </div>
+        )}
+
+        {nav === "topics" && (
+          <TopicDistillView
+            onSendToStudio={(trend) => {
+              setStudioTrend(trend);
+              setStudioVideoId(null);
+              setStudioAnalysis(null);
+              setStudioRecipe(null);
+              setNav("studio");
+            }}
+          />
         )}
 
         {nav === "radar" && (

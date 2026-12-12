@@ -606,6 +606,167 @@ VALID_TRANSITIONS = (
     "zoomin",
 )
 
+VALID_CAMERA_MOTIONS = (
+    "static",
+    "auto_cinematic",
+    "push_in",
+    "pull_out",
+    "pan_right",
+    "pan_left",
+    "tilt_up",
+    "tilt_down",
+    "handheld",
+    "focus_pull",
+    "crash_zoom",
+)
+
+AUTO_CINEMATIC_SEQUENCE = (
+    "push_in",
+    "pan_right",
+    "pull_out",
+    "tilt_up",
+    "handheld",
+    "pan_left",
+)
+
+
+def _camera_motion_filter(
+    motion: str,
+    target_w: int,
+    target_h: int,
+    seg_dur: float,
+    aspect_ratio: str,
+    fallback_zoom: float = 1.0,
+) -> str:
+    """
+    Build a smooth, frame-accurate FFmpeg video filter chain implementing
+    real 2D cinematic camera movements (push_in, pull_out, pan, tilt, handheld,
+    focus_pull, crash_zoom) at 30fps.
+    """
+    dur = max(0.5, float(seg_dur))
+    frames = max(15, int(round(dur * 30)))
+
+    if motion == "push_in":
+        base = _aspect_filter(aspect_ratio, zoom=1.0)
+        return (
+            f"{base},scale={target_w*2}:{target_h*2},"
+            f"zoompan=z='min(1.22,1+0.18*(on/{frames}))':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d=1:s={target_w}x{target_h}:fps=30,setsar=1"
+        )
+
+    if motion == "pull_out":
+        base = _aspect_filter(aspect_ratio, zoom=1.0)
+        return (
+            f"{base},scale={target_w*2}:{target_h*2},"
+            f"zoompan=z='max(1.0,1.18-0.18*(on/{frames}))':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d=1:s={target_w}x{target_h}:fps=30,setsar=1"
+        )
+
+    if motion == "crash_zoom":
+        base = _aspect_filter(aspect_ratio, zoom=1.0)
+        punch_f = min(18, max(6, frames // 3))
+        return (
+            f"{base},scale={target_w*2}:{target_h*2},"
+            f"zoompan=z='if(lt(on,{punch_f}),1+0.24*(on/{punch_f}),max(1.0,1.24-0.16*((on-{punch_f})/{max(1, frames - punch_f)})))':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d=1:s={target_w}x{target_h}:fps=30,setsar=1"
+        )
+
+    if motion in ("pan_right", "pan_left", "tilt_up", "tilt_down"):
+        ow = int(round(target_w * 1.18 / 2) * 2)
+        oh = int(round(target_h * 1.18 / 2) * 2)
+        if motion == "pan_right":
+            crop_expr = f"crop={target_w}:{target_h}:x='(in_w-out_w)*min(1,t/{dur:.3f})':y='(in_h-out_h)/2'"
+        elif motion == "pan_left":
+            crop_expr = f"crop={target_w}:{target_h}:x='(in_w-out_w)*(1-min(1,t/{dur:.3f}))':y='(in_h-out_h)/2'"
+        elif motion == "tilt_up":
+            crop_expr = f"crop={target_w}:{target_h}:x='(in_w-out_w)/2':y='(in_h-out_h)*(1-min(1,t/{dur:.3f}))'"
+        else:  # tilt_down
+            crop_expr = f"crop={target_w}:{target_h}:x='(in_w-out_w)/2':y='(in_h-out_h)*min(1,t/{dur:.3f})'"
+        return f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},{crop_expr},setsar=1"
+
+    if motion == "handheld":
+        ow = int(round(target_w * 1.08 / 2) * 2)
+        oh = int(round(target_h * 1.08 / 2) * 2)
+        crop_expr = (
+            f"crop={target_w}:{target_h}:"
+            f"x='(in_w-out_w)/2+(in_w-out_w)*0.30*sin(t*2.1)+(in_w-out_w)*0.12*cos(t*4.7)':"
+            f"y='(in_h-out_h)/2+(in_h-out_h)*0.26*cos(t*1.7)'"
+        )
+        return f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},{crop_expr},setsar=1"
+
+    if motion == "focus_pull":
+        base = _aspect_filter(aspect_ratio, zoom=1.0)
+        return (
+            f"{base},"
+            f"gblur=sigma=8:steps=2:enable='lt(t,0.35)',"
+            f"gblur=sigma=4:steps=2:enable='between(t,0.35,0.65)',"
+            f"gblur=sigma=1.5:steps=1:enable='between(t,0.65,0.90)',"
+            f"setsar=1"
+        )
+
+    return _aspect_filter(aspect_ratio, zoom=fallback_zoom)
+
+SUPPORTED_AUDIO_EXTENSIONS = (
+    ".mp3",
+    ".wav",
+    ".m4a",
+    ".flac",
+    ".aac",
+    ".ogg",
+    ".oga",
+    ".opus",
+    ".wma",
+    ".aiff",
+    ".aif",
+    ".webm",
+    ".mka",
+    ".amr",
+    ".ape",
+    ".alac",
+    ".ac3",
+    ".mp2",
+    ".caf",
+)
+
+_DIRECT_LOOP_AUDIO_EXTENSIONS = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac")
+
+
+def normalize_audio_to_m4a(
+    src_path: Path,
+    output_path: Path,
+    max_duration: float | None = None,
+) -> bool:
+    """
+    Transcode any FFmpeg-supported audio file (FLAC, WMA, OGG, OPUS, AIFF, APE, AMR, etc.)
+    into a standard 44.1kHz stereo AAC M4A file for reliable browser preview and FFmpeg looping.
+    """
+    if not src_path.exists():
+        return False
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["-y", "-i", str(src_path), "-vn", "-map", "0:a:0"]
+    if max_duration is not None and max_duration > 0:
+        cmd.extend(["-t", f"{max_duration:.2f}"])
+    cmd.extend(
+        [
+            "-ar",
+            "44100",
+            "-ac",
+            "2",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "128k",
+            "-movflags",
+            "+faststart",
+            str(output_path),
+        ]
+    )
+    res = _run_ffmpeg(cmd, timeout=90)
+    return res.returncode == 0 and output_path.exists() and output_path.stat().st_size > 0
+
 
 def ensure_builtin_bgm(bgm_dir: Path, preset: str) -> Path | None:
     """
@@ -753,6 +914,8 @@ def render_multi_clip_edit(
     max_sec_per_clip: float = 4.0,
     clip_max_durations: list[float] | None = None,
     clip_windows: list[tuple[float, float]] | None = None,
+    camera_motion: str = "static",
+    clip_motions: list[str] | None = None,
     remove_silence: bool = True,
     anti_jump_cut: bool = True,
     transition: str = "fade",
@@ -791,9 +954,20 @@ def render_multi_clip_edit(
         cmd.extend(["-i", str(overlay_path)])
 
     bgm_input_idx: int | None = None
+    normalized_bgm_path: Path | None = None
     if bgm_path and bgm_path.exists():
+        effective_bgm = bgm_path
+        if bgm_path.suffix.lower() not in _DIRECT_LOOP_AUDIO_EXTENSIONS:
+            tmp_bgm = tempfile.NamedTemporaryFile(delete=False, suffix=".m4a")
+            tmp_bgm.close()
+            candidate = Path(tmp_bgm.name)
+            if normalize_audio_to_m4a(bgm_path, candidate):
+                normalized_bgm_path = candidate
+                effective_bgm = candidate
+            else:
+                candidate.unlink(missing_ok=True)
         bgm_input_idx = len(valid_paths) + (1 if overlay_input_idx is not None else 0)
-        cmd.extend(["-stream_loop", "-1", "-i", str(bgm_path)])
+        cmd.extend(["-stream_loop", "-1", "-i", str(effective_bgm)])
 
     filter_parts: list[str] = []
     clip_out_durs: list[float] = []
@@ -831,13 +1005,32 @@ def render_multi_clip_edit(
                 end_t = max(0.4, min(dur, per_clip_limit))
 
         zoom = 1.06 if (anti_jump_cut and len(valid_paths) > 1 and idx % 2 == 1) else 1.0
-        aspect_vf = _aspect_filter(aspect_ratio, zoom=zoom)
         seg_out_dur = max(0.35, (end_t - start_t) / speed_clamped)
         clip_out_durs.append(seg_out_dur)
 
+        # Resolve camera motion for this clip
+        raw_motion = (
+            clip_motions[idx]
+            if (clip_motions and idx < len(clip_motions) and clip_motions[idx] in VALID_CAMERA_MOTIONS)
+            else (camera_motion if camera_motion in VALID_CAMERA_MOTIONS else "static")
+        )
+        if raw_motion == "auto_cinematic":
+            resolved_motion = AUTO_CINEMATIC_SEQUENCE[idx % len(AUTO_CINEMATIC_SEQUENCE)]
+        else:
+            resolved_motion = raw_motion
+
+        motion_vf = _camera_motion_filter(
+            motion=resolved_motion,
+            target_w=target_w,
+            target_h=target_h,
+            seg_dur=seg_out_dur,
+            aspect_ratio=aspect_ratio,
+            fallback_zoom=zoom,
+        )
+
         filter_parts.append(
             f"[{idx}:v]trim=start={start_t:.2f}:end={end_t:.2f},"
-            f"setpts=(PTS-STARTPTS)/{speed_clamped:.3f},fps=30,{aspect_vf},format=yuv420p[v{idx}]"
+            f"setpts=(PTS-STARTPTS)/{speed_clamped:.3f},fps=30,{motion_vf},format=yuv420p[v{idx}]"
         )
 
         if has_audio:
@@ -957,3 +1150,5 @@ def render_multi_clip_edit(
     finally:
         if overlay_path and overlay_path.exists():
             overlay_path.unlink(missing_ok=True)
+        if normalized_bgm_path and normalized_bgm_path.exists():
+            normalized_bgm_path.unlink(missing_ok=True)

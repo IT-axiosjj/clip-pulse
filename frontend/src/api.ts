@@ -13,6 +13,10 @@ import type {
   RecipeItem,
   SmartPlansResponse,
   SystemStatus,
+  TopicDistillConfig,
+  TopicDistillSnapshot,
+  TopicDraftResult,
+  TopicPlanEstimate,
   TransitionType,
   VideoAnalysisResult,
   VideoItem,
@@ -311,5 +315,81 @@ export const api = {
         heat_score: item.heat_score,
         tag_label: item.tag_label,
       }),
+    }),
+
+  previewCustomBgm: async (file: File): Promise<Blob> => {
+    const fd = new FormData();
+    fd.append("bgm_file", file);
+    const res = await fetch("/api/edit/bgm/preview", {
+      method: "POST",
+      body: fd,
+    });
+    if (!res.ok) {
+      let msg = `音乐试听转码失败 (${res.status})`;
+      try {
+        const data = await res.json();
+        if (data?.detail) msg = String(data.detail);
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.blob();
+  },
+
+  // Viral Topic Distill (爆款选题蒸馏)
+  getTopicConfig: () =>
+    request<{ config: TopicDistillConfig; plan_estimate: TopicPlanEstimate }>("/api/topics/config"),
+
+  saveTopicConfig: (config: TopicDistillConfig) =>
+    request<{ config: TopicDistillConfig; plan_estimate: TopicPlanEstimate }>("/api/topics/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(config),
+    }),
+
+  checkMonidBalance: (apiKey?: string) =>
+    request<{ ok: boolean; balance: number | null; message: string }>("/api/topics/monid/balance", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: apiKey }),
+    }),
+
+  getTopicSnapshot: () => request<TopicDistillSnapshot>("/api/topics/snapshot"),
+
+  loadTopicSample: () =>
+    request<TopicDistillSnapshot>("/api/topics/load-sample", {
+      method: "POST",
+    }),
+
+  collectTopics: (config?: TopicDistillConfig) =>
+    request<TopicDistillSnapshot>("/api/topics/collect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ config }),
+    }),
+
+  distillTopics: (payload?: { use_monid_gemini?: boolean; focus_note?: string }) =>
+    request<TopicDistillSnapshot>("/api/topics/distill", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    }),
+
+  generateTopicDraft: (
+    topic_id: string,
+    draft_type: "short_post" | "long_article" | "video_script" | "sponsored"
+  ) =>
+    request<TopicDraftResult>("/api/topics/draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ topic_id, draft_type }),
+    }),
+
+  markTopicDone: (topic_id: string, done: boolean) =>
+    request<TopicDistillSnapshot>("/api/topics/mark-done", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ topic_id, done }),
     }),
 };

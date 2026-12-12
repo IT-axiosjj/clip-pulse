@@ -35,6 +35,19 @@ BgmPresetType = Literal[
     "funky_groove",
     "warm_acoustic",
 ]
+CameraMotionType = Literal[
+    "static",
+    "auto_cinematic",
+    "push_in",
+    "pull_out",
+    "pan_right",
+    "pan_left",
+    "tilt_up",
+    "tilt_down",
+    "handheld",
+    "focus_pull",
+    "crash_zoom",
+]
 
 
 class VideoMetrics(BaseModel):
@@ -246,3 +259,48 @@ class RadarImportRequest(BaseModel):
     hot_value: int = 0
     heat_score: int = 85
     tag_label: str = ""
+
+
+class TopicDistillConfigModel(BaseModel):
+    monid_api_key: str = ""
+    positioning_tags: list[str] = Field(
+        default_factory=lambda: ["AI 工具实测", "Agent 搭建", "出海", "开源"]
+    )
+    benchmark_accounts: list[str] = Field(
+        default_factory=lambda: ["@Lonely__MH", "@Khazix0918", "@MinLiBuilds"]
+    )
+    track_keywords: list[str] = Field(
+        default_factory=lambda: ["AI video", "AI agent", "Qwen4"]
+    )
+    youtube_channel: str = "@TheoreticallyMedia"
+    reddit_subreddits: list[str] = Field(default_factory=lambda: ["aivideo", "LocalLLaMA"])
+    tiktok_range: Literal["this-week", "this-month", ""] = "this-month"
+    deep_read: bool = True
+    xhs_keywords: list[str] = Field(default_factory=list)
+    douyin_keywords: list[str] = Field(default_factory=list)
+    quota_short_posts: int = Field(default=6, ge=0, le=30)
+    quota_long_articles: int = Field(default=1, ge=0, le=10)
+    quota_videos: int = Field(default=1, ge=0, le=10)
+
+
+class MonidBalanceRequest(BaseModel):
+    api_key: Optional[str] = None
+
+
+class TopicDistillCollectRequest(BaseModel):
+    config: Optional[TopicDistillConfigModel] = None
+
+
+class TopicDistillGenerateRequest(BaseModel):
+    use_monid_gemini: bool = False
+    focus_note: str = ""
+
+
+class TopicDraftRequest(BaseModel):
+    topic_id: str
+    draft_type: Literal["short_post", "long_article", "video_script", "sponsored"]
+
+
+class TopicMarkDoneRequest(BaseModel):
+    topic_id: str
+    done: bool = True

@@ -136,6 +136,13 @@ def init_db() -> None:
                 last_captured_at TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS topic_distill_snapshots (
+                id TEXT PRIMARY KEY,
+                mode TEXT NOT NULL DEFAULT 'sample',
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             """
         )
         conn.commit()
@@ -325,6 +332,97 @@ def save_ai_settings(cfg: dict[str, Any]) -> dict[str, Any]:
         )
         conn.commit()
         return cfg
+    finally:
+        conn.close()
+
+
+def default_topic_distill_config() -> dict[str, Any]:
+    return {
+        "monid_api_key": "",
+        "positioning_tags": ["AI 工具实测", "Agent 搭建", "出海", "开源"],
+        "benchmark_accounts": ["@Lonely__MH", "@Khazix0918", "@MinLiBuilds"],
+        "track_keywords": ["AI video", "AI agent", "Qwen4"],
+        "youtube_channel": "@TheoreticallyMedia",
+        "reddit_subreddits": ["aivideo", "LocalLLaMA"],
+        "tiktok_range": "this-month",
+        "deep_read": True,
+        "xhs_keywords": [],
+        "douyin_keywords": [],
+        "quota_short_posts": 6,
+        "quota_long_articles": 1,
+        "quota_videos": 1,
+    }
+
+
+def get_topic_distill_config() -> dict[str, Any]:
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT value_json FROM settings WHERE key = 'topic_distill_config'"
+        ).fetchone()
+        base = default_topic_distill_config()
+        if not row:
+            return base
+        loaded = json.loads(row["value_json"])
+        base.update(loaded)
+        return base
+    finally:
+        conn.close()
+
+
+def save_topic_distill_config(cfg: dict[str, Any]) -> dict[str, Any]:
+    conn = get_conn()
+    try:
+        conn.execute(
+            """
+            INSERT INTO settings (key, value_json) VALUES ('topic_distill_config', ?)
+            ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json
+            """,
+            (json.dumps(cfg, ensure_ascii=False),),
+        )
+        conn.commit()
+        return cfg
+    finally:
+        conn.close()
+
+
+def get_latest_topic_snapshot() -> Optional[dict[str, Any]]:
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT id, mode, payload_json, created_at FROM topic_distill_snapshots ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        if not row:
+            return None
+        payload = json.loads(row["payload_json"])
+        payload["snapshot_id"] = row["id"]
+        payload["mode"] = row["mode"]
+        payload["updated_at"] = row["created_at"]
+        return payload
+    finally:
+        conn.close()
+
+
+def save_topic_snapshot(snapshot_id: str, mode: str, payload: dict[str, Any]) -> dict[str, Any]:
+    conn = get_conn()
+    now = utc_now_iso()
+    try:
+        conn.execute(
+            """
+            INSERT INTO topic_distill_snapshots (id, mode, payload_json, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                mode = excluded.mode,
+                payload_json = excluded.payload_json,
+                created_at = excluded.created_at
+            """,
+            (snapshot_id, mode, json.dumps(payload, ensure_ascii=False), now),
+        )
+        conn.commit()
+        payload["snapshot_id"] = snapshot_id
+        payload["mode"] = mode
+        payload["updated_at"] = now
+        return payload
     finally:
         conn.close()
 

@@ -26,6 +26,18 @@ export type BgmPresetType =
   | "cinematic_epic"
   | "funky_groove"
   | "warm_acoustic";
+export type CameraMotionType =
+  | "static"
+  | "auto_cinematic"
+  | "push_in"
+  | "pull_out"
+  | "pan_right"
+  | "pan_left"
+  | "tilt_up"
+  | "tilt_down"
+  | "handheld"
+  | "focus_pull"
+  | "crash_zoom";
 
 export interface VideoMetrics {
   likes: number;
@@ -125,6 +137,8 @@ export interface AIDirectorClipStep {
   role: string;
   reason: string;
   energy_score: number;
+  camera_motion?: CameraMotionType;
+  camera_motion_label?: string;
 }
 
 export interface AIDirectorPlan {
@@ -137,6 +151,7 @@ export interface AIDirectorPlan {
   bgm_preset: string;
   bgm_mode: string;
   overlay_style: OverlayStyleType;
+  camera_motion?: CameraMotionType;
   title: string;
   headline: string;
   caption: string;
@@ -245,6 +260,134 @@ export interface WatchKeywordItem {
   platform: "all" | PlatformType;
   auto_enabled: boolean;
   last_captured_at: string;
+  created_at: string;
+}
+
+export interface TopicDistillConfig {
+  monid_api_key: string;
+  positioning_tags: string[];
+  benchmark_accounts: string[];
+  track_keywords: string[];
+  youtube_channel: string;
+  reddit_subreddits: string[];
+  tiktok_range: "this-week" | "this-month" | "";
+  deep_read: boolean;
+  xhs_keywords: string[];
+  douyin_keywords: string[];
+  quota_short_posts: number;
+  quota_long_articles: number;
+  quota_videos: number;
+}
+
+export interface TopicPlanEstimate {
+  free_calls: number;
+  paid_calls: number;
+  estimated_usd: number;
+}
+
+export interface TopicPlatformCard {
+  key: "x" | "yt" | "tt" | "rd" | "xhs" | "dy";
+  name: string;
+  badge: string;
+  badge_tone: "connected" | "free" | "paid";
+  metric: string;
+  sub: string;
+  connected: boolean;
+}
+
+export interface TopicRepresentativePost {
+  author: string;
+  platform: string;
+  views: number;
+  collects: number;
+  hourly_rate: number;
+  badge: string;
+  excerpt: string;
+  url: string;
+}
+
+export interface TopicAngleItem {
+  type: string;
+  content: string;
+}
+
+export interface TopicAudienceQuestion {
+  question: string;
+  count: number;
+}
+
+export interface DistilledTopicItem {
+  id: string;
+  rank: number;
+  rank_delta: string;
+  title: string;
+  signal_label: string;
+  signal_tone: "hot" | "blue" | "amber";
+  trend_status: "rising" | "steady";
+  trend_label: string;
+  category: string;
+  views: number;
+  collects: number;
+  creators_count: number;
+  posts_count: number;
+  heat_score: number;
+  heat_ratio: number;
+  platforms: string[];
+  suitable_video: boolean;
+  sponsor_friendly: boolean;
+  done: boolean;
+  why_worth: string;
+  representative_posts: TopicRepresentativePost[];
+  angles: TopicAngleItem[];
+  opening_example: string;
+  audience_questions: TopicAudienceQuestion[];
+}
+
+export interface TopicRunLog {
+  label: string;
+  provider: string;
+  endpoint: string;
+  paid: boolean;
+  ok: boolean;
+  cost: number;
+  error: string;
+}
+
+export interface TopicDistillSnapshot {
+  snapshot_id?: string;
+  mode?: string;
+  updated_at?: string;
+  version_label: string;
+  is_sample: boolean;
+  platform_cards: TopicPlatformCard[];
+  topics: DistilledTopicItem[];
+  platforms_raw: {
+    yt: Array<Record<string, any>>;
+    tt: Array<Record<string, any>>;
+    ch: Array<Record<string, any>>;
+    rd: Array<Record<string, any>>;
+    x: Array<Record<string, any>>;
+    xhs: Array<Record<string, any>>;
+    dy: Array<Record<string, any>>;
+    cm: Array<Record<string, any>>;
+  };
+  runs: TopicRunLog[];
+  stats: {
+    total_calls: number;
+    failed_calls: number;
+    total_items: number;
+    total_cost_usd: number;
+  };
+  distill_mode: string;
+  plan_estimate: TopicPlanEstimate;
+}
+
+export interface TopicDraftResult {
+  mode: "llm" | "heuristic";
+  draft_type: "short_post" | "long_article" | "video_script" | "sponsored";
+  draft_label: string;
+  title: string;
+  content: string;
   created_at: string;
 }
 
