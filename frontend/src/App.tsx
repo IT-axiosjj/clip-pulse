@@ -218,7 +218,7 @@ export default function App() {
           </div>
           <div>
             <div className="text-base font-bold tracking-tight text-white">ClipPulse</div>
-            <div className="text-[11px] text-slate-400">抖音 · 小红书分析剪辑台</div>
+            <div className="text-[11px] text-slate-400">跨平台选题 · AI 剪辑台</div>
           </div>
         </div>
 

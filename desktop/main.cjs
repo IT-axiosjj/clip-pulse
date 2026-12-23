@@ -85,7 +85,7 @@ async function createWindow() {
     height: 920,
     minWidth: 1100,
     minHeight: 720,
-    title: "ClipPulse — 抖音 & 小红书视频分析与自动剪辑桌面端",
+    title: "ClipPulse — 跨平台爆款选题与 AI 自动剪辑桌面端",
     backgroundColor: "#020617",
     show: false,
     webPreferences: {

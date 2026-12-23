@@ -71,9 +71,9 @@ const PLATFORM_CARD_ACCENT: Record<string, { bar: string; dot: string; badge: st
 };
 
 const TIKTOK_RANGE_OPTIONS: Array<{ value: "this-week" | "this-month" | ""; label: string; hint: string }> = [
-  { value: "this-week", label: "TikTok 近一周", hint: "捕捉最新起量爆款" },
-  { value: "this-month", label: "TikTok 近一月", hint: "兼顾热度与样本量" },
-  { value: "", label: "TikTok 不限时间", hint: "全周期高播素材" },
+  { value: "this-week", label: "近一周", hint: "TikTok / Reddit / 抖音最新爆款" },
+  { value: "this-month", label: "近一月", hint: "TikTok / Reddit / 抖音兼顾热度" },
+  { value: "", label: "不限时间", hint: "全周期高播素材" },
 ];
 
 function ModernSelect<T extends string>({
@@ -251,6 +251,22 @@ function median(nums: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
+const LAST_COLLECT_SIG_KEY = "clip-pulse-last-collect-sig";
+
+function buildCollectSignature(cfg: TopicDistillConfig): string {
+  return JSON.stringify({
+    k: (cfg.monid_api_key || "").trim(),
+    kw: [...(cfg.track_keywords || [])].map((s) => s.trim()).filter(Boolean),
+    yt: (cfg.youtube_channel || "").trim(),
+    rd: [...(cfg.reddit_subreddits || [])].map((s) => s.trim()).filter(Boolean),
+    xhs: [...(cfg.xhs_keywords || [])].map((s) => s.trim()).filter(Boolean),
+    dy: [...(cfg.douyin_keywords || [])].map((s) => s.trim()).filter(Boolean),
+    x: [...(cfg.benchmark_accounts || [])].map((s) => s.trim()).filter(Boolean),
+    tr: cfg.tiktok_range || "month",
+    dr: Boolean(cfg.deep_read),
+  });
+}
+
 function resolveItemThumb(item: { thumb?: string; url?: string }): string {
   const t = (item.thumb || "").trim();
   if (t) return t;
@@ -303,6 +319,24 @@ export function TopicDistillView({ onSendToStudio }: Props) {
   const [copiedDraft, setCopiedDraft] = useState(false);
   const [pullingUrl, setPullingUrl] = useState<string | null>(null);
   const [pulledUrls, setPulledUrls] = useState<Record<string, boolean>>({});
+  const lastCollectedSigRef = useRef<string>(
+    (() => {
+      try {
+        return localStorage.getItem(LAST_COLLECT_SIG_KEY) || "";
+      } catch {
+        return "";
+      }
+    })()
+  );
+
+  function rememberCollectedSig(sig: string) {
+    lastCollectedSigRef.current = sig;
+    try {
+      localStorage.setItem(LAST_COLLECT_SIG_KEY, sig);
+    } catch {
+      // ignore
+    }
+  }
 
   function showToast(msg: string) {
     setToast(msg);
@@ -324,6 +358,9 @@ export function TopicDistillView({ onSendToStudio }: Props) {
       setXhsText(cfgRes.config.xhs_keywords.join(", "));
       setDyText(cfgRes.config.douyin_keywords.join(", "));
       setSnapshot(snapRes);
+      if (!snapRes.is_sample && !lastCollectedSigRef.current) {
+        rememberCollectedSig(buildCollectSignature(cfgRes.config));
+      }
       if (snapRes.topics.length > 0) {
         setSelectedTopicId(snapRes.topics[0].id);
       }
@@ -386,7 +423,21 @@ export function TopicDistillView({ onSendToStudio }: Props) {
       xhs_keywords: splitTags(xhsText),
       douyin_keywords: splitTags(dyText),
     };
-    await persistConfig(updated);
+    const nextSig = buildCollectSignature(updated);
+    const shouldAutoCollect =
+      Boolean(updated.monid_api_key.trim()) &&
+      (Boolean(snapshot?.is_sample) || nextSig !== lastCollectedSigRef.current);
+
+    await persistConfig(updated, true);
+
+    if (shouldAutoCollect) {
+      showToast("配置已保存，正在自动拉取最新数据...");
+      await handleCollect(updated);
+    } else if (updated.monid_api_key.trim()) {
+      showToast("配置已保存（当前配置已拉取过，无需重复拉取）");
+    } else {
+      showToast("采集与定位配置已保存");
+    }
   }
 
   async function handleCheckBalance() {
@@ -403,15 +454,18 @@ export function TopicDistillView({ onSendToStudio }: Props) {
     }
   }
 
-  async function handleCollect() {
-    if (!config || collecting) return;
-    const updated: TopicDistillConfig = {
-      ...config,
-      track_keywords: splitTags(kwText),
-      reddit_subreddits: splitTags(rdText),
-      xhs_keywords: splitTags(xhsText),
-      douyin_keywords: splitTags(dyText),
-    };
+  async function handleCollect(overrideCfg?: TopicDistillConfig) {
+    const baseCfg = overrideCfg || config;
+    if (!baseCfg || collecting) return;
+    const updated: TopicDistillConfig = overrideCfg
+      ? overrideCfg
+      : {
+          ...baseCfg,
+          track_keywords: splitTags(kwText),
+          reddit_subreddits: splitTags(rdText),
+          xhs_keywords: splitTags(xhsText),
+          douyin_keywords: splitTags(dyText),
+        };
     if (!updated.monid_api_key.trim()) {
       setShowConfigDrawer(true);
       setErrorMsg("请先在下方配置面板中填写 Monid API Key，或点击「示例数据」体验完整工作台。");
@@ -435,6 +489,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
 
       if (latest.status === "completed" && latest.snapshot) {
         const snap = latest.snapshot;
+        rememberCollectedSig(buildCollectSignature(updated));
         setPlanEst(snap.plan_estimate);
         setSnapshot(snap);
         if (snap.topics.length > 0) setSelectedTopicId(snap.topics[0].id);
@@ -882,16 +937,17 @@ export function TopicDistillView({ onSendToStudio }: Props) {
           {/* Row 2: Free vs Paid 2-Column Split */}
           <div className="grid gap-4 lg:grid-cols-2">
             {/* FREE ZONE */}
-            <div className="td-surface space-y-3 rounded-2xl p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="td-zone-free relative space-y-3 overflow-hidden rounded-2xl p-4">
+              <div className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-emerald-400 via-teal-400 to-cyan-400" />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-emerald-400" />
                   <span className="text-xs font-bold text-white">免费采集源</span>
-                  <span className="rounded-full bg-slate-800/70 px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                  <span className="rounded-full border border-emerald-500/25 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
                     $0 · 每小时 50 次
                   </span>
                 </div>
-                <span className="text-[11px] font-medium tabular-nums text-slate-400">
+                <span className="text-[11px] font-semibold tabular-nums text-emerald-400">
                   本次免费 {planEst.free_calls} 次
                 </span>
               </div>
@@ -901,10 +957,12 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                   <label className="text-[11px] font-semibold tracking-wide text-slate-300">
                     赛道关键词
                   </label>
-                  <span className="text-[10px] text-slate-400">YouTube + TikTok</span>
+                  <span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-400">
+                    YouTube + TikTok
+                  </span>
                 </div>
                 <div className="td-field">
-                  <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <Search className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                   <input
                     type="text"
                     value={kwText}
@@ -921,7 +979,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                     YouTube 对标频道
                   </label>
                   <div className="td-field">
-                    <Tv className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <Tv className="h-3.5 w-3.5 shrink-0 text-rose-400" />
                     <input
                       type="text"
                       value={config.youtube_channel}
@@ -936,7 +994,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                     Reddit 社区
                   </label>
                   <div className="td-field">
-                    <MessageCircle className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0 text-orange-400" />
                     <input
                       type="text"
                       value={rdText}
@@ -950,16 +1008,17 @@ export function TopicDistillView({ onSendToStudio }: Props) {
             </div>
 
             {/* PAID ZONE */}
-            <div className="td-surface space-y-3 rounded-2xl p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="td-zone-paid relative space-y-3 overflow-hidden rounded-2xl p-4">
+              <div className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-500" />
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-indigo-400" />
                   <span className="text-xs font-bold text-white">付费采集源</span>
-                  <span className="rounded-full bg-slate-800/70 px-2 py-0.5 text-[10px] font-medium text-slate-400">
+                  <span className="rounded-full border border-indigo-500/25 bg-indigo-500/12 px-2 py-0.5 text-[10px] font-semibold text-indigo-400">
                     按次计费 · 留空不调用
                   </span>
                 </div>
-                <span className="text-[11px] font-medium tabular-nums text-indigo-300">
+                <span className="text-[11px] font-semibold tabular-nums text-indigo-400">
                   付费 {planEst.paid_calls} 次 · 约 ${planEst.estimated_usd.toFixed(2)}
                 </span>
               </div>
@@ -970,10 +1029,12 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                     <label className="text-[11px] font-semibold tracking-wide text-slate-300">
                       小红书关键词
                     </label>
-                    <span className="text-[10px] tabular-nums text-slate-400">约 $0.01/个</span>
+                    <span className="rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-indigo-400">
+                      约 $0.01/个
+                    </span>
                   </div>
                   <div className="td-field">
-                    <Hash className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <Hash className="h-3.5 w-3.5 shrink-0 text-pink-400" />
                     <input
                       type="text"
                       value={xhsText}
@@ -989,10 +1050,12 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                     <label className="text-[11px] font-semibold tracking-wide text-slate-300">
                       抖音关键词
                     </label>
-                    <span className="text-[10px] tabular-nums text-slate-400">$0.01/个</span>
+                    <span className="rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-indigo-400">
+                      $0.01/个
+                    </span>
                   </div>
                   <div className="td-field">
-                    <Zap className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <Zap className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
                     <input
                       type="text"
                       value={dyText}
@@ -1008,10 +1071,12 @@ export function TopicDistillView({ onSendToStudio }: Props) {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="flex items-center gap-1 text-[11px] font-semibold tracking-wide text-slate-300">
-                    <AtSign className="h-3 w-3 text-slate-400" />
+                    <AtSign className="h-3 w-3 text-cyan-400" />
                     X 对标账号
                   </label>
-                  <span className="text-[10px] tabular-nums text-slate-400">$0.00025/个</span>
+                  <span className="rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-indigo-400">
+                    $0.00025/个
+                  </span>
                 </div>
                 <div className="td-field !flex-wrap !py-1.5">
                   {config.benchmark_accounts.map((acc) => (
@@ -1220,7 +1285,7 @@ export function TopicDistillView({ onSendToStudio }: Props) {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleCollect}
+                onClick={() => handleCollect()}
                 disabled={collecting || distilling}
                 className="inline-flex h-[34px] items-center gap-1.5 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-4 text-xs font-semibold text-indigo-300 transition hover:border-indigo-400/60 hover:bg-indigo-500/20 active:scale-[0.98] disabled:opacity-60"
               >
@@ -1643,8 +1708,9 @@ export function TopicDistillView({ onSendToStudio }: Props) {
                 </div>
 
                 {/* 可以从这几个角度写 */}
-                <div className="rounded-xl border border-dashed border-slate-700/80 bg-slate-950/45 p-3.5">
-                  <div className="mb-2.5 text-xs font-semibold text-slate-300">
+                <div className="td-box-angles rounded-xl p-3.5">
+                  <div className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+                    <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
                     可以从这几个角度写
                   </div>
                   <div className="space-y-2">
@@ -1667,8 +1733,8 @@ export function TopicDistillView({ onSendToStudio }: Props) {
 
                 {/* 评论区在追问 */}
                 {selectedTopic.audience_questions.length > 0 && (
-                  <div className="rounded-xl border border-dashed border-slate-700/80 bg-slate-950/45 p-3.5">
-                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                  <div className="td-box-questions rounded-xl p-3.5">
+                    <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
                       <MessageSquare className="h-3.5 w-3.5 text-cyan-400" />
                       评论区在追问
                     </div>

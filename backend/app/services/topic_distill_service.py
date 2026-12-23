@@ -1144,8 +1144,9 @@ async def collect_from_monid(
     if ch:
         jobs.append({"src": "ch", "paid": False, "label": f"频道 {ch} 最近视频", "provider": "sft", "endpoint": "/free/youtube/channel-videos", "input": {"body": {"channel": ch, "limit": 10}}})
 
+    rd_posted = tt_range if tt_range in ("this-week", "this-month") else "all"
     for s in rds:
-        jobs.append({"src": "rd", "paid": False, "label": f"Reddit r/{s}", "provider": "sft", "endpoint": "/free/reddit/subreddit-posts", "input": {"body": {"subreddit": s, "sort": "top", "postedWithin": "this-month", "limit": 15}}})
+        jobs.append({"src": "rd", "paid": False, "label": f"Reddit r/{s}", "provider": "sft", "endpoint": "/free/reddit/subreddit-posts", "input": {"body": {"subreddit": s, "sort": "top", "postedWithin": rd_posted, "limit": 15}}})
 
     for u in x_accs:
         jobs.append({"src": "x", "paid": True, "label": f"X @{u}", "provider": "twitterdata.io", "endpoint": "/users/tweets", "input": {"queryParams": {"username": u, "filter": "original", "limit": 50}}, "u": u})
@@ -1153,8 +1154,9 @@ async def collect_from_monid(
     for q in xhs_kws:
         jobs.append({"src": "xhs", "paid": True, "label": f"小红书搜「{q}」", "provider": "anyapi", "endpoint": "/rednote.search", "input": {"body": {"query": q, "sort": "general", "max_cost_usd": 0.012}}, "q": q})
 
+    dy_pub_time = "7" if tt_range == "this-week" else ("180" if tt_range == "this-month" else "0")
     for q in dy_kws:
-        jobs.append({"src": "dy", "paid": True, "label": f"抖音搜「{q}」", "provider": "tikhub", "endpoint": "/api/v1/douyin/search/fetch_general_search_v2", "input": {"body": {"keyword": q, "sort_type": "1", "content_type": "1", "publish_time": "0", "filter_duration": "0", "cursor": 0, "search_id": "", "backtrace": ""}}, "q": q})
+        jobs.append({"src": "dy", "paid": True, "label": f"抖音搜「{q}」", "provider": "tikhub", "endpoint": "/api/v1/douyin/search/fetch_general_search_v2", "input": {"body": {"keyword": q, "sort_type": "1", "content_type": "1", "publish_time": dy_pub_time, "filter_duration": "0", "cursor": 0, "search_id": "", "backtrace": ""}}, "q": q})
 
     if not jobs:
         raise ValueError("请至少填写一个赛道关键词、对标频道或对标账号")
